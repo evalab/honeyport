@@ -49,7 +49,7 @@ func (s *Server) Run(ctx context.Context) (err error) {
 
 	defer func() {
 		for _, closeFn := range closers {
-			_ = closeFn()
+			err = errors.Join(err, closeFn())
 		}
 
 		s.wg.Wait()

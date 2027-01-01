@@ -3,6 +3,7 @@ package web
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -22,7 +23,9 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 	if err != nil {
 		return err
 	}
-	defer req.Body.Close()
+	defer func() {
+		err = errors.Join(err, req.Body.Close())
+	}()
 
 	code, body := h.httpResponse(req, session)
 

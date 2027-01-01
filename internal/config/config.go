@@ -64,7 +64,9 @@ func Load(path string) (cfg Config, err error) {
 	if err != nil {
 		return cfg, err
 	}
-	defer file.Close()
+	defer func() {
+		err = errors.Join(err, file.Close())
+	}()
 
 	decoder := json.NewDecoder(file)
 	decoder.DisallowUnknownFields()

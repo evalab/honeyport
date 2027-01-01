@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -27,26 +28,30 @@ func run() (err error) {
 
 	flag.Parse()
 
-	cfg, err := config.Load(*path)
+	var cfg config.Config
+
+	cfg, err = config.Load(*path)
 	if err != nil {
 		return err
 	}
 
-	writer, err := event.New(cfg.Events.File, cfg.Events.QueueSize)
+	var writer *event.Writer
+
+	writer, err = event.New(cfg.Events.File, cfg.Events.QueueSize)
 	if err != nil {
 		return err
 	}
-	defer writer.Close()
+	defer func() {
+		err = errors.Join(err, writer.Close())
+	}()
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
 
 	stopReopen := watchReopen(ctx, writer)
 	defer stopReopen()
 
-	server := core.New(cfg, writer, registry.All())
-
-	return server.Run(ctx)
+	return core.New(cfg, writer, registry.All()).Run(ctx)
 }
 
 func watchReopen(ctx context.Context, writer *event.Writer) (stopWatching func()) {
