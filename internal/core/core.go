@@ -20,12 +20,6 @@ import (
 
 const maxPacketSize = 4096
 
-var (
-	ErrUnknownModule  = errors.New("unknown module")
-	ErrUnsupportedUDP = errors.New("module does not support UDP")
-	ErrUnsupportedTCP = errors.New("module does not support TCP")
-)
-
 type Factory func(config.Listener) (resultValue any, err error)
 
 type Server struct {
@@ -138,22 +132,24 @@ func (s *Server) prepareUDP(
 		return nil, nil, fmt.Errorf("%w: %s", ErrUnsupportedUDP, name)
 	}
 
-	packetConn, err := (&net.ListenConfig{}).ListenPacket(ctx, "udp", addr)
+	var packetConn net.PacketConn
+
+	packetConn, err = (&net.ListenConfig{}).ListenPacket(ctx, "udp", addr)
 	if err != nil {
 		return nil, nil, err
 	}
 
 	start := func(runtimeErr chan<- error) {
 		s.wg.Go(func() {
-			err := s.udp(
+			udpErr := s.udp(
 				ctx,
 				packetConn,
 				udpHandler,
 				name,
 				addr,
 			)
-			if err != nil && ctx.Err() == nil {
-				runtimeErr <- fmt.Errorf("%s %s: %w", name, addr, err)
+			if udpErr != nil && ctx.Err() == nil {
+				runtimeErr <- fmt.Errorf("%s %s: %w", name, addr, udpErr)
 			}
 		})
 	}

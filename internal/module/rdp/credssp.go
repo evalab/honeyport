@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/binary"
-	"errors"
 	"io"
 	"net"
 
@@ -37,8 +36,6 @@ const (
 	ntlmTargetOffset  = 48
 	ntlmTargetLength  = 4
 )
-
-var errUnsupportedCredSSP = errors.New("unsupported CredSSP authentication")
 
 const ntlmSignature = "NTLMSSP\x00"
 

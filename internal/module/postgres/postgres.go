@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"encoding/binary"
-	"errors"
 	"io"
 	"net"
 
@@ -109,8 +108,6 @@ const (
 	maxPacketInput        = 8192
 	packetHeaderSize      = 4
 )
-
-var errInvalidPostgresPacket = errors.New("invalid PostgreSQL packet")
 
 type Handler struct{}
 

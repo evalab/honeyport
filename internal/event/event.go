@@ -11,12 +11,10 @@ import (
 	"time"
 )
 
-const logFileMode = 0o600
-const reportInterval = 30 * time.Second
-
-var ErrQueueFull = errors.New("event queue full")
-var ErrInvalidQueueSize = errors.New("invalid event queue size")
-var ErrClosed = errors.New("event writer closed")
+const (
+	logFileMode    = 0o600
+	reportInterval = 30 * time.Second
+)
 
 type Event struct {
 	Time       time.Time `json:"time"`
@@ -45,7 +43,7 @@ type Writer struct {
 	fileOutput *json.Encoder
 	queue      chan item
 	done       chan struct{}
-	enqueueMu  sync.Mutex
+	enqueueMx  sync.Mutex
 	closed     bool
 	dropped    atomic.Uint64
 	pending    atomic.Uint64
@@ -81,8 +79,8 @@ func New(path string, queueSize int) (writer *Writer, err error) {
 func (writer *Writer) Write(entry Event) (err error) {
 	entry.Time = time.Now().UTC()
 
-	writer.enqueueMu.Lock()
-	defer writer.enqueueMu.Unlock()
+	writer.enqueueMx.Lock()
+	defer writer.enqueueMx.Unlock()
 
 	if writer.closed {
 		return ErrClosed
@@ -115,8 +113,8 @@ func (writer *Writer) Reopen() (err error) {
 		return nil
 	}
 
-	writer.enqueueMu.Lock()
-	defer writer.enqueueMu.Unlock()
+	writer.enqueueMx.Lock()
+	defer writer.enqueueMx.Unlock()
 
 	if writer.closed {
 		return ErrClosed
@@ -134,16 +132,16 @@ func (writer *Writer) Reopen() (err error) {
 }
 
 func (writer *Writer) Close() (err error) {
-	writer.enqueueMu.Lock()
+	writer.enqueueMx.Lock()
 	if writer.closed {
-		writer.enqueueMu.Unlock()
+		writer.enqueueMx.Unlock()
 
 		return ErrClosed
 	}
 
 	writer.closed = true
 	close(writer.queue)
-	writer.enqueueMu.Unlock()
+	writer.enqueueMx.Unlock()
 
 	<-writer.done
 	writer.reportDropped()

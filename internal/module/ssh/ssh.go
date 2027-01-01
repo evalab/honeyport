@@ -46,9 +46,6 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 
 const sshKeyBits = 2048
 
-var errAuthenticationFailed = errors.New("authentication failed")
-var errUnexpectedAuthentication = errors.New("SSH authentication unexpectedly succeeded")
-
 type Handler struct{ server *gossh.ServerConfig }
 
 func New(_ config.Listener) (resultValue any, err error) {

@@ -3,7 +3,6 @@ package redis
 import (
 	"bufio"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -118,8 +117,6 @@ const (
 	maxRedisParts       = 32
 	maxRedisPartSize    = 4096
 )
-
-var errInvalidRedisPacket = errors.New("invalid Redis packet")
 
 type Handler struct{}
 

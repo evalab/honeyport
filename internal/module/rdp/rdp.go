@@ -9,7 +9,6 @@ import (
 	"crypto/x509"
 	"encoding/asn1"
 	"encoding/binary"
-	"errors"
 	"io"
 	"math/big"
 	"net"
@@ -37,8 +36,6 @@ const (
 	derLengthMask    = 0x7f
 	bitsPerByte      = 8
 )
-
-var errPacket = errors.New("invalid RDP packet")
 
 type Handler struct {
 	tlsConfig *tls.Config

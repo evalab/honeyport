@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
-	"errors"
 	"io"
 	"net"
 	"strings"
@@ -36,8 +35,6 @@ const (
 	helloCapacity  = 136
 	errorCapacity  = 128
 )
-
-var errPacket = errors.New("invalid MongoDB message")
 
 type Handler struct{}
 

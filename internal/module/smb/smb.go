@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
-	"errors"
 	"io"
 	"net"
 	"time"
@@ -36,8 +35,6 @@ const (
 	filetimeOffset          = 116444736000000000
 	nanosecondsPerTick      = 100
 )
-
-var errFrame = errors.New("invalid SMB frame")
 
 type Handler struct{ netbios bool }
 
