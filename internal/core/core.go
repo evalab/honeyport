@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"sync"
@@ -43,12 +44,17 @@ func New(cfg config.Config, events *event.Writer, registry map[string]Factory) (
 }
 
 func (s *Server) Run(ctx context.Context) (err error) {
+	runCtx, cancel := context.WithCancel(ctx)
+	runtimeErr := make(chan error, len(s.Config.Listeners))
+
 	var (
 		closers []func() (err error)
-		starts  []func()
+		starts  []func(chan<- error)
 	)
 
 	defer func() {
+		cancel()
+
 		err = cleanup.CloseAll(err, closers...)
 
 		s.wg.Wait()
@@ -56,11 +62,11 @@ func (s *Server) Run(ctx context.Context) (err error) {
 
 	var (
 		closeFn       func() error
-		startListener func()
+		startListener func(chan<- error)
 	)
 
 	for _, listener := range s.Config.Listeners {
-		closeFn, startListener, err = s.prepareListener(ctx, listener)
+		closeFn, startListener, err = s.prepareListener(runCtx, listener)
 		if err != nil {
 			return err
 		}
@@ -70,12 +76,15 @@ func (s *Server) Run(ctx context.Context) (err error) {
 	}
 
 	for _, start := range starts {
-		start()
+		start(runtimeErr)
 	}
 
-	<-ctx.Done()
-
-	return nil
+	select {
+	case <-ctx.Done():
+		return nil
+	case err = <-runtimeErr:
+		return err
+	}
 }
 
 func (s *Server) prepareListener(
@@ -83,7 +92,7 @@ func (s *Server) prepareListener(
 	listener config.Listener,
 ) (
 	closeListener func() (err error),
-	startListener func(),
+	startListener func(chan<- error),
 	err error,
 ) {
 	factory, ok := s.Registry[listener.Module]
@@ -121,7 +130,7 @@ func (s *Server) prepareUDP(
 	handler any,
 ) (
 	closeListener func() (err error),
-	startListener func(),
+	startListener func(chan<- error),
 	err error,
 ) {
 	udpHandler, ok := handler.(module.UDP)
@@ -134,15 +143,18 @@ func (s *Server) prepareUDP(
 		return nil, nil, err
 	}
 
-	start := func() {
+	start := func(runtimeErr chan<- error) {
 		s.wg.Go(func() {
-			s.udp(
+			err := s.udp(
 				ctx,
 				packetConn,
 				udpHandler,
 				name,
 				addr,
 			)
+			if err != nil && ctx.Err() == nil {
+				runtimeErr <- fmt.Errorf("%s %s: %w", name, addr, err)
+			}
 		})
 	}
 
@@ -156,7 +168,7 @@ func (s *Server) prepareTCP(
 	handler any,
 ) (
 	closeListener func() (err error),
-	startListener func(),
+	startListener func(chan<- error),
 	err error,
 ) {
 	tcpHandler, ok := handler.(module.TCP)
@@ -186,15 +198,18 @@ func (s *Server) prepareTCP(
 		conn = tls.NewListener(conn, tlsConfig)
 	}
 
-	start := func() {
+	start := func(runtimeErr chan<- error) {
 		s.wg.Go(func() {
-			s.tcp(
+			err := s.tcp(
 				ctx,
 				conn,
 				tcpHandler,
 				listener.Module,
 				addr,
 			)
+			if err != nil && ctx.Err() == nil {
+				runtimeErr <- fmt.Errorf("%s %s: %w", listener.Module, addr, err)
+			}
 		})
 	}
 
@@ -241,15 +256,17 @@ func (s *Server) release(sourceIP string) {
 	}
 }
 
-func (s *Server) tcp(ctx context.Context, listener net.Listener, handler module.TCP, name, addr string) {
+func (s *Server) tcp(ctx context.Context, listener net.Listener, handler module.TCP, name, addr string) (err error) {
 	for {
-		conn, err := listener.Accept()
+		var conn net.Conn
+
+		conn, err = listener.Accept()
 		if err != nil {
-			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
-				return
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
 
-			continue
+			return fmt.Errorf("accept: %w", err)
 		}
 
 		s.accept(
@@ -267,61 +284,135 @@ func (s *Server) accept(ctx context.Context, conn net.Conn, handler module.TCP, 
 	if !s.acquire(session.SourceIP) {
 		session.Event("limit", "denied", "")
 
-		_ = conn.Close()
+		closeConnection(conn, session)
 
 		return
 	}
 
 	s.wg.Go(func() {
-		defer s.release(session.SourceIP)
-		defer conn.Close()
-
-		session.Event("connect", "accepted", "")
-
-		_ = conn.SetDeadline(time.Now().Add(s.Config.Limits.SessionTimeout))
-		done := make(chan struct{})
-
-		go func() {
-			select {
-			case <-ctx.Done():
-				_ = conn.Close()
-			case <-done:
-			}
-		}()
-
-		_ = handler.ServeConn(ctx, conn, session)
-
-		close(done)
-		session.Event("close", "closed", "")
+		s.serveConn(ctx, conn, handler, session)
 	})
 }
 
-func (s *Server) udp(ctx context.Context, packetConn net.PacketConn, handler module.UDP, name, addr string) {
+func (s *Server) serveConn(ctx context.Context, conn net.Conn, handler module.TCP, session *module.Session) {
+	defer s.release(session.SourceIP)
+	defer session.Event("close", "closed", "")
+	defer closeConnection(conn, session)
+
+	session.Event("connect", "accepted", "")
+
+	err := conn.SetDeadline(time.Now().Add(s.Config.Limits.SessionTimeout))
+	if err != nil {
+		session.Event("deadline_error", "failed", err.Error())
+
+		return
+	}
+
+	done := make(chan struct{})
+	watchDone := make(chan struct{})
+
+	defer func() {
+		close(done)
+		<-watchDone
+	}()
+
+	go func() {
+		defer close(watchDone)
+
+		closeOnCancel(ctx, done, conn, session)
+	}()
+
+	err = handler.ServeConn(ctx, conn, session)
+	if err != nil && !expectedDisconnect(err) {
+		session.Event("handler_error", "failed", err.Error())
+	}
+}
+
+func closeOnCancel(ctx context.Context, done <-chan struct{}, conn net.Conn, session *module.Session) {
+	select {
+	case <-ctx.Done():
+		closeConnection(conn, session)
+	case <-done:
+	}
+}
+
+func closeConnection(conn net.Conn, session *module.Session) {
+	err := conn.Close()
+	if err != nil && !errors.Is(err, net.ErrClosed) {
+		session.Event("close_error", "failed", err.Error())
+	}
+}
+
+func expectedDisconnect(err error) (resultExpected bool) {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, net.ErrClosed) || errors.Is(err, context.Canceled) {
+		return true
+	}
+
+	var netErr net.Error
+
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+func (s *Server) udp(ctx context.Context, packetConn net.PacketConn, handler module.UDP, name, addr string) (err error) {
 	buf := make([]byte, maxPacketSize)
 
 	for {
-		_ = packetConn.SetReadDeadline(time.Now().Add(time.Second))
+		var (
+			size int
+			peer net.Addr
+		)
 
-		size, peer, err := packetConn.ReadFrom(buf)
+		size, peer, err = readPacket(packetConn, buf)
 		if err != nil {
 			if ctx.Err() != nil {
-				return
+				return ctx.Err()
 			}
 
-			continue
+			var netErr net.Error
+			if errors.As(err, &netErr) && netErr.Timeout() {
+				continue
+			}
+
+			return err
 		}
 
 		session := s.session(name, addr, peer)
 		session.Event("connect", "accepted", "")
 
-		reply := handler.ServePacket(
-			ctx,
-			buf[:size],
-			peer,
-			session,
-		)
-		if len(reply) > 0 && len(reply) <= size {
-			_, _ = packetConn.WriteTo(reply, peer)
-		}
+		servePacket(ctx, packetConn, handler, buf[:size], peer, session)
+	}
+}
+
+func readPacket(conn net.PacketConn, buf []byte) (size int, peer net.Addr, err error) {
+	err = conn.SetReadDeadline(time.Now().Add(time.Second))
+	if err != nil {
+		return 0, nil, fmt.Errorf("set read deadline: %w", err)
+	}
+
+	size, peer, err = conn.ReadFrom(buf)
+	if err != nil {
+		return 0, nil, fmt.Errorf("read packet: %w", err)
+	}
+
+	return size, peer, nil
+}
+
+func servePacket(
+	ctx context.Context,
+	conn net.PacketConn,
+	handler module.UDP,
+	packet []byte,
+	peer net.Addr,
+	session *module.Session,
+) {
+	reply := handler.ServePacket(ctx, packet, peer, session)
+	if len(reply) == 0 || len(reply) > len(packet) {
+		return
+	}
+
+	_, err := conn.WriteTo(reply, peer)
+	if err != nil && ctx.Err() == nil {
+		session.Event("write_error", "failed", err.Error())
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/evalab/honeyport/internal/module"
 	"github.com/evalab/honeyport/internal/module/registry"
 	"github.com/evalab/honeyport/internal/testcert"
+	"github.com/evalab/honeyport/internal/testutil"
 )
 
 func TestSMTPStartTLSAndAuth(t *testing.T) {
@@ -38,12 +39,12 @@ func TestSMTPStartTLSAndAuth(t *testing.T) {
 	}
 
 	client, server := net.Pipe()
-	defer client.Close()
+	defer testutil.Close(t, client)
 
-	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
+	testutil.SetDeadline(t, client, time.Now().Add(3*time.Second))
 
 	events := make(chan event.Event, 1)
-	go serveSMTP(handler, server, events)
+	serverDone := serveSMTP(handler, server, events)
 
 	reader := bufio.NewReader(client)
 	readLine(t, reader, "220")
@@ -66,16 +67,19 @@ func TestSMTPStartTLSAndAuth(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("missing auth event")
 	}
+
+	testutil.Close(t, client)
+	testutil.Wait(t, serverDone)
 }
 
-func serveSMTP(handler module.TCP, conn net.Conn, events chan<- event.Event) {
-	defer conn.Close()
+func serveSMTP(handler module.TCP, conn net.Conn, events chan<- event.Event) (done <-chan testutil.ServeResult) {
+	return testutil.Serve(conn, func() (err error) {
+		return handler.ServeConn(context.Background(), conn, &module.Session{Emit: func(e event.Event) (err error) {
+			events <- e
 
-	_ = handler.ServeConn(context.Background(), conn, &module.Session{Emit: func(e event.Event) (err error) {
-		events <- e
-
-		return nil
-	}})
+			return nil
+		}})
+	})
 }
 
 func clientTLS(t *testing.T, conn net.Conn, path string) (resultConn *tls.Conn) {

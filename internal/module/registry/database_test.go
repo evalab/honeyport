@@ -6,13 +6,15 @@ import (
 	"net"
 	"net/textproto"
 	"testing"
+
+	"github.com/evalab/honeyport/internal/testutil"
 )
 
 func TestPostgresPasswordExchange(t *testing.T) {
 	t.Parallel()
 
 	conn, events := serve(t, "postgres")
-	defer conn.Close()
+	defer testutil.Close(t, conn)
 
 	postgresStartup(t, conn)
 
@@ -37,7 +39,7 @@ func TestPostgresPasswordExchange(t *testing.T) {
 		t.Fatalf("denial: %x, %v", message, err)
 	}
 
-	_ = conn.Close()
+	testutil.Close(t, conn)
 
 	hasAuth(t, events)
 }
@@ -73,7 +75,7 @@ func TestMySQLPasswordExchange(t *testing.T) {
 	t.Parallel()
 
 	conn, events := serve(t, "mysql")
-	defer conn.Close()
+	defer testutil.Close(t, conn)
 
 	header := make([]byte, 4)
 
@@ -113,7 +115,7 @@ func TestMySQLPasswordExchange(t *testing.T) {
 		t.Fatalf("denial: %x, %v", response, err)
 	}
 
-	_ = conn.Close()
+	testutil.Close(t, conn)
 
 	hasAuth(t, events)
 }
@@ -122,7 +124,7 @@ func TestIMAPLogin(t *testing.T) {
 	t.Parallel()
 
 	conn, events := serve(t, "imap")
-	defer conn.Close()
+	defer testutil.Close(t, conn)
 
 	client := textproto.NewConn(conn)
 
@@ -141,7 +143,7 @@ func TestIMAPLogin(t *testing.T) {
 		t.Fatalf("login: %q, %v", response, err)
 	}
 
-	_ = conn.Close()
+	testutil.Close(t, conn)
 
 	hasAuth(t, events)
 }

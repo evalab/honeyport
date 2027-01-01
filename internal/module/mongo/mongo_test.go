@@ -11,15 +11,17 @@ import (
 	"github.com/evalab/honeyport/internal/event"
 	"github.com/evalab/honeyport/internal/module"
 	"github.com/evalab/honeyport/internal/module/mongo"
+	"github.com/evalab/honeyport/internal/testutil"
 )
 
 func TestHelloAndAuthentication(t *testing.T) {
 	t.Parallel()
 
 	client, server := net.Pipe()
-	defer client.Close()
+	defer testutil.Close(t, client)
 
-	_ = client.SetDeadline(time.Now().Add(2 * time.Second))
+	testutil.SetDeadline(t, client, time.Now().Add(2*time.Second))
+
 	events := make(chan event.Event, 4)
 	session := &module.Session{Name: "mongo", Emit: func(e event.Event) (err error) {
 		events <- e
@@ -27,7 +29,9 @@ func TestHelloAndAuthentication(t *testing.T) {
 		return nil
 	}}
 
-	go func() { defer server.Close(); _ = (mongo.Handler{}).ServeConn(context.Background(), server, session) }()
+	serverDone := testutil.Serve(server, func() (err error) {
+		return (mongo.Handler{}).ServeConn(context.Background(), server, session)
+	})
 
 	for _, command := range []string{"hello", "saslStart"} {
 		exchange(t, client, command)
@@ -41,6 +45,9 @@ func TestHelloAndAuthentication(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("missing auth event")
 	}
+
+	testutil.Close(t, client)
+	testutil.Wait(t, serverDone)
 }
 
 func exchange(t *testing.T, client net.Conn, command string) {

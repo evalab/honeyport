@@ -12,6 +12,7 @@ import (
 	"github.com/evalab/honeyport/internal/event"
 	"github.com/evalab/honeyport/internal/module/rdp"
 	"github.com/evalab/honeyport/internal/testcert"
+	"github.com/evalab/honeyport/internal/testutil"
 )
 
 func TestNTLMChallengeAndDenial(t *testing.T) {
@@ -33,12 +34,12 @@ func TestNTLMChallengeAndDenial(t *testing.T) {
 	}
 
 	client, server := net.Pipe()
-	defer client.Close()
+	defer testutil.Close(t, client)
 
-	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
+	testutil.SetDeadline(t, client, time.Now().Add(3*time.Second))
 
 	events := make(chan event.Event, 1)
-	go serveTestConn(handler, server, events)
+	serverDone := serveTestConn(handler, server, events)
 
 	secure := exchangeCredSSP(
 		t,
@@ -66,6 +67,9 @@ func TestNTLMChallengeAndDenial(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("no auth event")
 	}
+
+	testutil.Close(t, client)
+	testutil.Wait(t, serverDone)
 }
 
 func ntlmRequest(kind uint32) (resultBytes []byte) {

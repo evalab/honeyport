@@ -148,11 +148,12 @@ func (writer *Writer) Close() (err error) {
 	<-writer.done
 	writer.reportDropped()
 
+	err = writer.LastError()
 	if writer.file != nil {
-		return writer.file.Close()
+		err = errors.Join(err, writer.file.Close())
 	}
 
-	return nil
+	return err
 }
 
 func (writer *Writer) run() {

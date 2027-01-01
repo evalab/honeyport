@@ -4,7 +4,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/evalab/honeyport/internal/event"
@@ -56,6 +58,29 @@ func TestReopenAfterRotation(t *testing.T) {
 
 	if !errors.Is(writer.Write(event.Event{}), event.ErrClosed) {
 		t.Fatal("write after close must fail")
+	}
+}
+
+func TestCloseReturnsWriteError(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS != "linux" {
+		t.Skip("requires /dev/full")
+	}
+
+	writer, err := event.New("/dev/full", 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = writer.Write(event.Event{Event: "write_failure"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = writer.Close()
+	if !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("got %v, want write error", err)
 	}
 }
 

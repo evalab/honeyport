@@ -11,28 +11,28 @@ import (
 	"github.com/evalab/honeyport/internal/event"
 	"github.com/evalab/honeyport/internal/module"
 	"github.com/evalab/honeyport/internal/module/smb"
+	"github.com/evalab/honeyport/internal/testutil"
 )
 
 func TestNegotiateThenSessionSetup(t *testing.T) {
 	t.Parallel()
 
 	client, server := net.Pipe()
-	defer client.Close()
+	defer testutil.Close(t, client)
 
-	_ = client.SetDeadline(time.Now().Add(2 * time.Second))
+	testutil.SetDeadline(t, client, time.Now().Add(2*time.Second))
+
 	events := make(chan event.Event, 2)
 
 	handler := smb.Handler{}
 
-	go func() {
-		defer server.Close()
-
-		_ = handler.ServeConn(context.Background(), server, &module.Session{Emit: func(e event.Event) (err error) {
+	serverDone := testutil.Serve(server, func() (err error) {
+		return handler.ServeConn(context.Background(), server, &module.Session{Emit: func(e event.Event) (err error) {
 			events <- e
 
 			return nil
 		}})
-	}()
+	})
 
 	negotiateBody := make([]byte, 38)
 	binary.LittleEndian.PutUint16(negotiateBody[:2], 36)
@@ -61,6 +61,9 @@ func TestNegotiateThenSessionSetup(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("no auth event")
 	}
+
+	testutil.Close(t, client)
+	testutil.Wait(t, serverDone)
 }
 
 func request(command uint16, body []byte) (resultBytes []byte) {

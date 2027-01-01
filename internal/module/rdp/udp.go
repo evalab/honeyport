@@ -51,6 +51,8 @@ func (h Handler) udpSyn(packet []byte, peer net.Addr, session *module.Session) (
 
 	_, err := rand.Read(sequence)
 	if err != nil {
+		session.Event("random_error", "failed", err.Error())
+
 		return nil
 	}
 

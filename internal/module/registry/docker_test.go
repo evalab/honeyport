@@ -13,6 +13,7 @@ import (
 	"github.com/evalab/honeyport/internal/event"
 	"github.com/evalab/honeyport/internal/module"
 	"github.com/evalab/honeyport/internal/module/registry"
+	"github.com/evalab/honeyport/internal/testutil"
 )
 
 func TestDockerHTTPClient(t *testing.T) {
@@ -29,18 +30,17 @@ func TestDockerHTTPClient(t *testing.T) {
 	}
 
 	clientConn, serverConn := net.Pipe()
-	_ = clientConn.SetDeadline(time.Now().Add(3 * time.Second))
+	testutil.SetDeadline(t, clientConn, time.Now().Add(3*time.Second))
+
 	events := make(chan event.Event, 2)
 
-	go func() {
-		defer serverConn.Close()
-
-		_ = handler.ServeConn(context.Background(), serverConn, &module.Session{Emit: func(entry event.Event) (err error) {
+	serverDone := testutil.Serve(serverConn, func() (err error) {
+		return handler.ServeConn(context.Background(), serverConn, &module.Session{Emit: func(entry event.Event) (err error) {
 			events <- entry
 
 			return nil
 		}})
-	}()
+	})
 
 	transport := &http.Transport{DialContext: func(context.Context, string, string) (resultConn net.Conn, err error) {
 		return clientConn, nil
@@ -67,11 +67,30 @@ func TestDockerHTTPClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer response.Body.Close()
+	defer func() {
+		err := response.Body.Close()
+		if err != nil {
+			t.Error(err)
+		}
+	}()
 
 	if response.StatusCode != http.StatusForbidden {
 		t.Fatalf("unexpected status %d", response.StatusCode)
 	}
+
+	_, err = io.Copy(io.Discard, response.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	requireProtectedRequest(t, events)
+
+	testutil.Wait(t, serverDone)
+	testutil.Close(t, clientConn)
+}
+
+func requireProtectedRequest(t *testing.T, events <-chan event.Event) {
+	t.Helper()
 
 	select {
 	case entry := <-events:
@@ -114,13 +133,11 @@ func dockerGET(t *testing.T, path string) (statusCode int, body string) {
 	}
 
 	clientConn, serverConn := net.Pipe()
-	_ = clientConn.SetDeadline(time.Now().Add(3 * time.Second))
+	testutil.SetDeadline(t, clientConn, time.Now().Add(3*time.Second))
 
-	go func() {
-		defer serverConn.Close()
-
-		_ = handler.ServeConn(context.Background(), serverConn, &module.Session{})
-	}()
+	serverDone := testutil.Serve(serverConn, func() (err error) {
+		return handler.ServeConn(context.Background(), serverConn, &module.Session{})
+	})
 
 	transport := &http.Transport{DialContext: func(context.Context, string, string) (resultConn net.Conn, err error) {
 		return clientConn, nil
@@ -143,12 +160,20 @@ func dockerGET(t *testing.T, path string) (statusCode int, body string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer response.Body.Close()
+	defer func() {
+		err := response.Body.Close()
+		if err != nil {
+			t.Error(err)
+		}
+	}()
 
 	buffer, err := io.ReadAll(response.Body)
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	testutil.Wait(t, serverDone)
+	testutil.Close(t, clientConn)
 
 	return response.StatusCode, string(buffer)
 }

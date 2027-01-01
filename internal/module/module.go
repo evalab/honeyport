@@ -46,9 +46,12 @@ func Source(a net.Addr) (sourceIP string, sourcePort int) {
 		return a.String(), 0
 	}
 
-	n, _ := strconv.Atoi(port)
+	sourcePort, err = strconv.Atoi(port)
+	if err != nil {
+		return host, 0
+	}
 
-	return host, n
+	return host, sourcePort
 }
 
 type TCP interface {

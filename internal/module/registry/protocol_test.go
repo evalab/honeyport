@@ -15,6 +15,7 @@ import (
 	"github.com/evalab/honeyport/internal/event"
 	"github.com/evalab/honeyport/internal/module"
 	"github.com/evalab/honeyport/internal/module/registry"
+	"github.com/evalab/honeyport/internal/testutil"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -33,10 +34,7 @@ func serve(t *testing.T, name string) (clientConn net.Conn, eventStream <-chan e
 
 	client, server := net.Pipe()
 
-	err = client.SetDeadline(time.Now().Add(3 * time.Second))
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.SetDeadline(t, client, time.Now().Add(3*time.Second))
 
 	events := make(chan event.Event, 16)
 	session := &module.Session{
@@ -48,13 +46,16 @@ func serve(t *testing.T, name string) (clientConn net.Conn, eventStream <-chan e
 		},
 	}
 
-	go func() {
-		defer server.Close()
+	serverDone := testutil.Serve(server, func() (err error) {
+		defer close(events)
 
-		_ = tcpHandler.ServeConn(context.Background(), server, session)
+		return tcpHandler.ServeConn(context.Background(), server, session)
+	})
 
-		close(events)
-	}()
+	t.Cleanup(func() {
+		testutil.Close(t, client)
+		testutil.Wait(t, serverDone)
+	})
 
 	return client, events
 }
@@ -81,15 +82,23 @@ func TestFTPLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _ = io.WriteString(conn, "USER demo\r\nPASS secret\r\n")
-	a, _ := reader.ReadString('\n')
+	testutil.Write(t, conn, []byte("USER demo\r\nPASS secret\r\n"))
 
-	buffer, _ := reader.ReadString('\n')
-	if !strings.HasPrefix(a, "331") || !strings.HasPrefix(buffer, "530") {
-		t.Fatalf("%q %q", a, buffer)
+	userReply, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	_ = conn.Close()
+	buffer, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.HasPrefix(userReply, "331") || !strings.HasPrefix(buffer, "530") {
+		t.Fatalf("%q %q", userReply, buffer)
+	}
+
+	testutil.Close(t, conn)
 
 	hasAuth(t, events)
 }
@@ -111,22 +120,22 @@ func TestSSHClientAuth(t *testing.T) {
 	client := newBufferedConn(clientPipe)
 	server := newBufferedConn(serverPipe)
 
-	defer client.Close()
-	defer server.Close()
+	defer testutil.Close(t, client)
+	defer testutil.Close(t, server)
 
-	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
-	_ = server.SetDeadline(time.Now().Add(3 * time.Second))
+	testutil.SetDeadline(t, client, time.Now().Add(3*time.Second))
+	testutil.SetDeadline(t, server, time.Now().Add(3*time.Second))
 
 	events := make(chan event.Event, 1)
-	go func() {
+	serverDone := testutil.Serve(server, func() (err error) {
 		defer close(events)
 
-		_ = handler.ServeConn(context.Background(), server, &module.Session{Emit: func(e event.Event) (err error) {
+		return handler.ServeConn(context.Background(), server, &module.Session{Emit: func(e event.Event) (err error) {
 			events <- e
 
 			return nil
 		}})
-	}()
+	})
 
 	clientConfig := &ssh.ClientConfig{
 		User:            "demo",
@@ -136,12 +145,21 @@ func TestSSHClientAuth(t *testing.T) {
 
 	sshConn, _, _, err := ssh.NewClientConn(client, "honeyport.invalid:22", clientConfig)
 	if err == nil {
-		_ = sshConn.Close()
+		testutil.Close(t, sshConn)
 
 		t.Fatal("login unexpectedly succeeded")
 	}
 
 	hasAuth(t, events)
+
+	select {
+	case result := <-serverDone:
+		if result.HandlerErr == nil || result.CloseErr != nil {
+			t.Fatalf("unexpected SSH result: %+v", result)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("SSH handler did not stop")
+	}
 }
 
 type bufferedConn struct {
@@ -159,7 +177,10 @@ func newBufferedConn(conn net.Conn) (resultBufferedConn *bufferedConn) {
 		for {
 			select {
 			case data := <-wrapped.writes:
-				_, _ = wrapped.Conn.Write(data)
+				_, err := wrapped.Conn.Write(data)
+				if err != nil {
+					return
+				}
 			case <-wrapped.done:
 				return
 			}
@@ -187,14 +208,14 @@ func (conn *bufferedConn) Close() (err error) {
 func TestRedisAuth(t *testing.T) {
 	t.Parallel()
 	conn, events := serve(t, "redis")
-	_, _ = io.WriteString(conn, "*2\r\n$4\r\nAUTH\r\n$6\r\nsecret\r\n")
+	testutil.Write(t, conn, []byte("*2\r\n$4\r\nAUTH\r\n$6\r\nsecret\r\n"))
 
 	line, err := bufio.NewReader(conn).ReadString('\n')
 	if err != nil || !strings.HasPrefix(line, "-WRONGPASS") {
 		t.Fatalf("%q %v", line, err)
 	}
 
-	_ = conn.Close()
+	testutil.Close(t, conn)
 
 	hasAuth(t, events)
 }
@@ -202,14 +223,14 @@ func TestRedisAuth(t *testing.T) {
 func TestHTTPLogin(t *testing.T) {
 	t.Parallel()
 	conn, events := serve(t, "wordpress")
-	_, _ = io.WriteString(conn, "POST /wp-login.php HTTP/1.1\r\nHost: example.org\r\nContent-Length: 0\r\n\r\n")
+	testutil.Write(t, conn, []byte("POST /wp-login.php HTTP/1.1\r\nHost: example.org\r\nContent-Length: 0\r\n\r\n"))
 
 	line, err := bufio.NewReader(conn).ReadString('\n')
 	if err != nil || !strings.Contains(line, "403") {
 		t.Fatalf("%q %v", line, err)
 	}
 
-	_ = conn.Close()
+	testutil.Close(t, conn)
 
 	hasAuth(t, events)
 }
@@ -223,19 +244,21 @@ func TestHTTPScenarios(t *testing.T) {
 	}
 
 	client, server := net.Pipe()
-	defer client.Close()
-	defer server.Close()
+	defer testutil.Close(t, client)
+	defer testutil.Close(t, server)
 
-	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
+	testutil.SetDeadline(t, client, time.Now().Add(3*time.Second))
 
 	tcpHandler, ok := handler.(module.TCP)
 	if !ok {
 		t.Fatal("module does not support TCP")
 	}
 
-	go func() {
-		_ = tcpHandler.ServeConn(context.Background(), server, &module.Session{Emit: func(event.Event) (err error) { return nil }})
-	}()
+	serverDone := testutil.Serve(server, func() (err error) {
+		return tcpHandler.ServeConn(context.Background(), server, &module.Session{
+			Emit: func(event.Event) (err error) { return nil },
+		})
+	})
 
 	_, err = io.WriteString(client, "POST /wp-login.php HTTP/1.1\r\nHost: example.org\r\nContent-Length: 0\r\n\r\n")
 	if err != nil {
@@ -246,6 +269,10 @@ func TestHTTPScenarios(t *testing.T) {
 	if err != nil || !strings.Contains(line, "404") {
 		t.Fatalf("disabled scenario returned %q: %v", line, err)
 	}
+
+	testutil.Close(t, client)
+
+	testutil.Wait(t, serverDone)
 }
 
 func TestVNCAuth(t *testing.T) {
@@ -258,21 +285,21 @@ func TestVNCAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _ = conn.Write(buffer[:12])
+	testutil.Write(t, conn, buffer[:12])
 
 	_, err = io.ReadFull(conn, buffer[:2])
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, _ = conn.Write([]byte{2})
+	testutil.Write(t, conn, []byte{2})
 
 	_, err = io.ReadFull(conn, buffer)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, _ = conn.Write(buffer)
+	testutil.Write(t, conn, buffer)
 
 	_, err = io.ReadFull(conn, buffer[:4])
 	if err != nil {
@@ -283,7 +310,7 @@ func TestVNCAuth(t *testing.T) {
 		t.Fatalf("unexpected status %d", binary.BigEndian.Uint32(buffer[:4]))
 	}
 
-	_ = conn.Close()
+	testutil.Close(t, conn)
 
 	hasAuth(t, events)
 }

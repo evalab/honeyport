@@ -15,6 +15,7 @@ import (
 	"github.com/evalab/honeyport/internal/module"
 	"github.com/evalab/honeyport/internal/module/rdp"
 	"github.com/evalab/honeyport/internal/testcert"
+	"github.com/evalab/honeyport/internal/testutil"
 )
 
 func TestCredSSPStart(t *testing.T) {
@@ -36,14 +37,14 @@ func TestCredSSPStart(t *testing.T) {
 	}
 
 	client, server := net.Pipe()
-	defer client.Close()
+	defer testutil.Close(t, client)
 
-	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
+	testutil.SetDeadline(t, client, time.Now().Add(3*time.Second))
 
 	events := make(chan event.Event, 1)
-	go serveTestConn(handler, server, events)
+	serverDone := serveTestConn(handler, server, events)
 
-	_ = exchangeCredSSP(
+	exchangeCredSSP(
 		t,
 		client,
 		certificate.Cert,
@@ -58,16 +59,19 @@ func TestCredSSPStart(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("no auth event")
 	}
+
+	testutil.Close(t, client)
+	testutil.Wait(t, serverDone)
 }
 
-func serveTestConn(handler rdp.Handler, conn net.Conn, events chan<- event.Event) {
-	defer conn.Close()
+func serveTestConn(handler rdp.Handler, conn net.Conn, events chan<- event.Event) (done <-chan testutil.ServeResult) {
+	return testutil.Serve(conn, func() (err error) {
+		return handler.ServeConn(context.Background(), conn, &module.Session{Emit: func(e event.Event) (err error) {
+			events <- e
 
-	_ = handler.ServeConn(context.Background(), conn, &module.Session{Emit: func(e event.Event) (err error) {
-		events <- e
-
-		return nil
-	}})
+			return nil
+		}})
+	})
 }
 
 func exchangeCredSSP(t *testing.T, conn net.Conn, certPath string, first []byte) (resultConn *tls.Conn) {
@@ -98,7 +102,9 @@ func exchangeCredSSP(t *testing.T, conn net.Conn, certPath string, first []byte)
 		t.Fatal(err)
 	}
 
-	roots.AppendCertsFromPEM(certPEM)
+	if !roots.AppendCertsFromPEM(certPEM) {
+		t.Fatal("invalid test certificate")
+	}
 
 	secure := tls.Client(conn, &tls.Config{RootCAs: roots, ServerName: "honeyport.invalid", MinVersion: tls.VersionTLS12})
 

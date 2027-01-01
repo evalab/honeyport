@@ -33,17 +33,21 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 
 		return nil, errAuthenticationFailed
 	}
-	serverConn, channels, requests, err := gossh.NewServerConn(conn, &serverConfig)
-	_ = serverConn
-	_ = channels
-	_ = requests
 
-	return err
+	var serverConn *gossh.ServerConn
+
+	serverConn, _, _, err = gossh.NewServerConn(conn, &serverConfig)
+	if err != nil {
+		return err
+	}
+
+	return errors.Join(errUnexpectedAuthentication, serverConn.Close())
 }
 
 const sshKeyBits = 2048
 
 var errAuthenticationFailed = errors.New("authentication failed")
+var errUnexpectedAuthentication = errors.New("SSH authentication unexpectedly succeeded")
 
 type Handler struct{ server *gossh.ServerConfig }
 
