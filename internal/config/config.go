@@ -59,43 +59,43 @@ type TLS struct {
 	Key  string `json:"key"`
 }
 
-func Load(path string) (Config, error) {
+func Load(path string) (resultConfig Config, err error) {
 	var cfg Config
 
-	file, err := os.Open(path)
-	if err != nil {
-		return cfg, err
+	file, localErr := os.Open(path)
+	if localErr != nil {
+		return cfg, localErr
 	}
 	defer file.Close()
 
 	decoder := json.NewDecoder(file)
 	decoder.DisallowUnknownFields()
 
-	err = decoder.Decode(&cfg)
-	if err != nil {
-		return cfg, err
+	localErr = decoder.Decode(&cfg)
+	if localErr != nil {
+		return cfg, localErr
 	}
 
 	var extra any
 
-	err = decoder.Decode(&extra)
-	if err == nil {
+	localErr = decoder.Decode(&extra)
+	if localErr == nil {
 		return cfg, ErrMultipleValues
 	}
 
-	if !errors.Is(err, io.EOF) {
-		return cfg, err
+	if !errors.Is(localErr, io.EOF) {
+		return cfg, localErr
 	}
 
-	err = cfg.validate()
-	if err != nil {
-		return cfg, err
+	localErr = cfg.validate()
+	if localErr != nil {
+		return cfg, localErr
 	}
 
 	return cfg, nil
 }
 
-func (cfg *Config) validate() error {
+func (cfg *Config) validate() (err error) {
 	if net.ParseIP(cfg.ListenIP) == nil {
 		return ErrInvalidIP
 	}
@@ -106,38 +106,38 @@ func (cfg *Config) validate() error {
 
 	cfg.defaults()
 
-	err := cfg.parseTimeout()
-	if err != nil {
-		return err
+	localErr := cfg.parseTimeout()
+	if localErr != nil {
+		return localErr
 	}
 
 	seen := make(map[string]bool, len(cfg.Listeners))
 	for index := range cfg.Listeners {
 		listener := &cfg.Listeners[index]
 
-		err = listener.validate(index)
-		if err != nil {
-			return err
+		localErr = listener.validate(index)
+		if localErr != nil {
+			return localErr
 		}
 
-		err = uniqueListener(listener, seen)
-		if err != nil {
-			return err
+		localErr = uniqueListener(listener, seen)
+		if localErr != nil {
+			return localErr
 		}
 	}
 
 	return nil
 }
 
-func (cfg *Config) parseTimeout() error {
+func (cfg *Config) parseTimeout() (err error) {
 	if cfg.Limits.RawTimeout == "" {
 		return nil
 	}
 
-	var err error
+	var localErr error
 
-	cfg.Limits.SessionTimeout, err = time.ParseDuration(cfg.Limits.RawTimeout)
-	if err != nil || cfg.Limits.SessionTimeout <= 0 {
+	cfg.Limits.SessionTimeout, localErr = time.ParseDuration(cfg.Limits.RawTimeout)
+	if localErr != nil || cfg.Limits.SessionTimeout <= 0 {
 		return ErrInvalidTimeout
 	}
 
@@ -160,7 +160,7 @@ func (cfg *Config) defaults() {
 	cfg.Limits.SessionTimeout = defaultSessionTimeout
 }
 
-func (listener *Listener) validate(index int) error {
+func (listener *Listener) validate(index int) (err error) {
 	if listener.Port < 1 || listener.Port > 65535 || listener.Module == "" {
 		return fmt.Errorf("%w %d", ErrInvalidListener, index)
 	}
@@ -184,11 +184,11 @@ func (listener *Listener) validate(index int) error {
 	return nil
 }
 
-func (listener *Listener) validTransport() bool {
+func (listener *Listener) validTransport() (resultOK bool) {
 	return listener.Transport == "tcp" || listener.Transport == "udp"
 }
 
-func uniqueListener(listener *Listener, seen map[string]bool) error {
+func uniqueListener(listener *Listener, seen map[string]bool) (err error) {
 	key := listener.Transport + ":" + strconv.Itoa(listener.Port)
 	if seen[key] {
 		return fmt.Errorf("%w %s", ErrDuplicateListener, key)
@@ -199,7 +199,7 @@ func uniqueListener(listener *Listener, seen map[string]bool) error {
 	return nil
 }
 
-func (listener *Listener) validTLS() bool {
+func (listener *Listener) validTLS() (resultOK bool) {
 	if listener.TLS == nil {
 		return true
 	}
@@ -208,7 +208,7 @@ func (listener *Listener) validTLS() bool {
 		listener.TLS.Cert != "" && listener.TLS.Key != ""
 }
 
-func (listener *Listener) validStartTLS() bool {
+func (listener *Listener) validStartTLS() (resultOK bool) {
 	if listener.StartTLS == nil {
 		return true
 	}
@@ -218,7 +218,7 @@ func (listener *Listener) validStartTLS() bool {
 		listener.StartTLS.Cert != "" && listener.StartTLS.Key != ""
 }
 
-func (listener *Listener) validScenarios() bool {
+func (listener *Listener) validScenarios() (resultOK bool) {
 	if len(listener.Scenarios) == 0 {
 		return true
 	}
@@ -236,6 +236,6 @@ func (listener *Listener) validScenarios() bool {
 	return true
 }
 
-func validScenarioName(name string) bool {
+func validScenarioName(name string) (resultOK bool) {
 	return name == "wordpress" || name == "api"
 }

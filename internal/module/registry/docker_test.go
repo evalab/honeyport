@@ -35,14 +35,14 @@ func TestDockerHTTPClient(t *testing.T) {
 	go func() {
 		defer serverConn.Close()
 
-		_ = handler.ServeConn(context.Background(), serverConn, &module.Session{Emit: func(entry event.Event) error {
+		_ = handler.ServeConn(context.Background(), serverConn, &module.Session{Emit: func(entry event.Event) (err error) {
 			events <- entry
 
 			return nil
 		}})
 	}()
 
-	transport := &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+	transport := &http.Transport{DialContext: func(context.Context, string, string) (resultConn net.Conn, err error) {
 		return clientConn, nil
 	}}
 	defer transport.CloseIdleConnections()
@@ -51,14 +51,23 @@ func TestDockerHTTPClient(t *testing.T) {
 
 	body := strings.NewReader("{}")
 
-	request, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://decoy/v1.50/containers/create", body)
+	var request *http.Request
+
+	request, err = http.NewRequestWithContext(
+		context.Background(),
+		http.MethodPost,
+		"http://decoy/v1.50/containers/create",
+		body,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	request.Header.Set("Content-Type", "application/json")
 
-	response, err := client.Do(request)
+	var response *http.Response
+
+	response, err = client.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +104,7 @@ func TestDockerVersionedPaths(t *testing.T) {
 	}
 }
 
-func dockerGET(t *testing.T, path string) (int, string) {
+func dockerGET(t *testing.T, path string) (statusCode int, body string) {
 	t.Helper()
 
 	value, err := registry.All()["docker"](config.Listener{})
@@ -117,25 +126,36 @@ func dockerGET(t *testing.T, path string) (int, string) {
 		_ = handler.ServeConn(context.Background(), serverConn, &module.Session{})
 	}()
 
-	transport := &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+	transport := &http.Transport{DialContext: func(context.Context, string, string) (resultConn net.Conn, err error) {
 		return clientConn, nil
 	}}
 	defer transport.CloseIdleConnections()
 
 	client := &http.Client{Transport: transport, Timeout: 3 * time.Second}
 
-	request, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://decoy"+path, nil)
+	var request *http.Request
+
+	request, err = http.NewRequestWithContext(
+		context.Background(),
+		http.MethodGet,
+		"http://decoy"+path,
+		nil,
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	response, err := client.Do(request)
+	var response *http.Response
+
+	response, err = client.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
 
-	buffer, err := io.ReadAll(response.Body)
+	var buffer []byte
+
+	buffer, err = io.ReadAll(response.Body)
 	if err != nil {
 		t.Fatal(err)
 	}

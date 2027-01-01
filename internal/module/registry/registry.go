@@ -17,7 +17,7 @@ import (
 	"github.com/evalab/honeyport/internal/module/web"
 )
 
-func All() map[string]core.Factory {
+func All() (resultMap map[string]core.Factory) {
 	factories := web.Registry()
 	maps.Copy(factories, ftp.Registry())
 	maps.Copy(factories, mail.Registry())

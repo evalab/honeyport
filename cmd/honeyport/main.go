@@ -22,19 +22,21 @@ func main() {
 	}
 }
 
-func run() error {
+func run() (err error) {
 	path := flag.String("config", "config.json", "configuration file")
 
 	flag.Parse()
 
-	cfg, err := config.Load(*path)
-	if err != nil {
-		return err
+	cfg, localErr := config.Load(*path)
+	if localErr != nil {
+		return localErr
 	}
 
-	writer, err := event.New(cfg.Events.File, cfg.Events.QueueSize)
-	if err != nil {
-		return err
+	var writer *event.Writer
+
+	writer, localErr = event.New(cfg.Events.File, cfg.Events.QueueSize)
+	if localErr != nil {
+		return localErr
 	}
 	defer writer.Close()
 
@@ -49,7 +51,7 @@ func run() error {
 	return server.Run(ctx)
 }
 
-func watchReopen(ctx context.Context, writer *event.Writer) func() {
+func watchReopen(ctx context.Context, writer *event.Writer) (stopWatching func()) {
 	reopen := make(chan os.Signal, 1)
 	signal.Notify(reopen, syscall.SIGHUP)
 

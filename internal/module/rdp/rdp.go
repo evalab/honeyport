@@ -56,9 +56,9 @@ type udpSession struct {
 	id       string
 }
 
-func Registry() map[string]core.Factory { return map[string]core.Factory{"rdp": New} }
+func Registry() (resultMap map[string]core.Factory) { return map[string]core.Factory{"rdp": New} }
 
-func New(listener config.Listener) (any, error) {
+func New(listener config.Listener) (resultValue any, err error) {
 	if listener.Transport == "udp" {
 		return Handler{udp: &udpSessions{active: make(map[string]udpSession)}}, nil
 	}
@@ -66,16 +66,16 @@ func New(listener config.Listener) (any, error) {
 	var certificate tls.Certificate
 
 	if listener.StartTLS != nil {
-		loaded, err := tls.LoadX509KeyPair(listener.StartTLS.Cert, listener.StartTLS.Key)
-		if err != nil {
-			return nil, err
+		loaded, localErr := tls.LoadX509KeyPair(listener.StartTLS.Cert, listener.StartTLS.Key)
+		if localErr != nil {
+			return nil, localErr
 		}
 
 		certificate = loaded
 	} else {
-		generated, err := selfSignedCertificate()
-		if err != nil {
-			return nil, err
+		generated, localErr := selfSignedCertificate()
+		if localErr != nil {
+			return nil, localErr
 		}
 
 		certificate = generated
@@ -84,39 +84,42 @@ func New(listener config.Listener) (any, error) {
 	return Handler{tlsConfig: &tls.Config{Certificates: []tls.Certificate{certificate}, MinVersion: tls.VersionTLS12}}, nil
 }
 
-func (h Handler) ServeConn(ctx context.Context, conn net.Conn, session *module.Session) error {
-	request, err := readRequest(conn)
-	if err != nil {
-		return err
+func (h Handler) ServeConn(ctx context.Context, conn net.Conn, session *module.Session) (err error) {
+	request, localErr := readRequest(conn)
+	if localErr != nil {
+		return localErr
 	}
 
 	if !supportsHybrid(request) {
 		return errPacket
 	}
 
-	response := []byte{3, 0, 0, serverReplySize, 14, 0xd0, 0, 0, 0, 0, 0, 2, 0, negotiationSize, 0, protocolHybrid, 0, 0, 0}
+	response := []byte{
+		3, 0, 0, serverReplySize, 14, 0xd0, 0, 0, 0, 0,
+		0, 2, 0, negotiationSize, 0, protocolHybrid, 0, 0, 0,
+	}
 
-	_, err = conn.Write(response)
-	if err != nil {
-		return err
+	_, localErr = conn.Write(response)
+	if localErr != nil {
+		return localErr
 	}
 
 	secure := tls.Server(conn, h.tlsConfig)
 
-	err = secure.HandshakeContext(ctx)
-	if err != nil {
-		return err
+	localErr = secure.HandshakeContext(ctx)
+	if localErr != nil {
+		return localErr
 	}
 
 	return serveCredSSP(secure, session)
 }
 
-func readRequest(conn net.Conn) ([]byte, error) {
+func readRequest(conn net.Conn) (resultBytes []byte, err error) {
 	header := make([]byte, tpktHeaderSize)
 
-	_, err := io.ReadFull(conn, header)
-	if err != nil {
-		return nil, err
+	_, localErr := io.ReadFull(conn, header)
+	if localErr != nil {
+		return nil, localErr
 	}
 
 	if header[0] != tpktVersion {
@@ -129,12 +132,12 @@ func readRequest(conn net.Conn) ([]byte, error) {
 	}
 
 	request := make([]byte, size-tpktHeaderSize)
-	_, err = io.ReadFull(conn, request)
+	_, localErr = io.ReadFull(conn, request)
 
-	return request, err
+	return request, localErr
 }
 
-func supportsHybrid(request []byte) bool {
+func supportsHybrid(request []byte) (resultOK bool) {
 	for index := 0; index+negotiationSize <= len(request); index++ {
 		if request[index] != 1 || binary.LittleEndian.Uint16(request[index+2:index+4]) != negotiationSize {
 			continue
@@ -149,12 +152,12 @@ func supportsHybrid(request []byte) bool {
 	return false
 }
 
-func readTSRequest(conn net.Conn) ([]byte, error) {
+func readTSRequest(conn net.Conn) (resultBytes []byte, err error) {
 	header := make([]byte, derHeaderSize, maxTokenSize+derHeaderSize+derHeaderSize)
 
-	_, err := io.ReadFull(conn, header)
-	if err != nil {
-		return nil, err
+	_, localErr := io.ReadFull(conn, header)
+	if localErr != nil {
+		return nil, localErr
 	}
 
 	if header[0] != derSequenceTag {
@@ -165,9 +168,9 @@ func readTSRequest(conn net.Conn) ([]byte, error) {
 	if header[1]&0x80 != 0 {
 		var encoded []byte
 
-		length, encoded, err = readDERLength(conn, int(header[1]&derLengthMask))
-		if err != nil {
-			return nil, err
+		length, encoded, localErr = readDERLength(conn, int(header[1]&derLengthMask))
+		if localErr != nil {
+			return nil, localErr
 		}
 
 		header = append(header, encoded...)
@@ -179,31 +182,31 @@ func readTSRequest(conn net.Conn) ([]byte, error) {
 
 	body := make([]byte, length)
 
-	_, err = io.ReadFull(conn, body)
-	if err != nil {
-		return nil, err
+	_, localErr = io.ReadFull(conn, body)
+	if localErr != nil {
+		return nil, localErr
 	}
 
 	var token asn1.RawValue
 
-	_, err = asn1.Unmarshal(append(header, body...), &token)
-	if err != nil || token.Tag != asn1.TagSequence {
+	_, localErr = asn1.Unmarshal(append(header, body...), &token)
+	if localErr != nil || token.Tag != asn1.TagSequence {
 		return nil, errPacket
 	}
 
 	return token.Bytes, nil
 }
 
-func readDERLength(conn net.Conn, count int) (int, []byte, error) {
+func readDERLength(conn net.Conn, count int) (decodedLength int, lengthBytes []byte, err error) {
 	if count < 1 || count > 2 {
 		return 0, nil, errPacket
 	}
 
 	encoded := make([]byte, count)
 
-	_, err := io.ReadFull(conn, encoded)
-	if err != nil {
-		return 0, nil, err
+	_, localErr := io.ReadFull(conn, encoded)
+	if localErr != nil {
+		return 0, nil, localErr
 	}
 
 	length := 0
@@ -214,15 +217,17 @@ func readDERLength(conn net.Conn, count int) (int, []byte, error) {
 	return length, encoded, nil
 }
 
-func selfSignedCertificate() (tls.Certificate, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return tls.Certificate{}, err
+func selfSignedCertificate() (resultCertificate tls.Certificate, err error) {
+	key, localErr := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if localErr != nil {
+		return tls.Certificate{}, localErr
 	}
 
-	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), serialBits))
-	if err != nil {
-		return tls.Certificate{}, err
+	var serial *big.Int
+
+	serial, localErr = rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), serialBits))
+	if localErr != nil {
+		return tls.Certificate{}, localErr
 	}
 
 	now := time.Now()
@@ -232,9 +237,17 @@ func selfSignedCertificate() (tls.Certificate, error) {
 		DNSNames: []string{"honeyport.invalid"},
 	}
 
-	encoded, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-	if err != nil {
-		return tls.Certificate{}, err
+	var encoded []byte
+
+	encoded, localErr = x509.CreateCertificate(
+		rand.Reader,
+		template,
+		template,
+		&key.PublicKey,
+		key,
+	)
+	if localErr != nil {
+		return tls.Certificate{}, localErr
 	}
 
 	return tls.Certificate{Certificate: [][]byte{encoded}, PrivateKey: key}, nil

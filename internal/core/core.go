@@ -24,7 +24,7 @@ var (
 	ErrUnsupportedTCP = errors.New("module does not support TCP")
 )
 
-type Factory func(config.Listener) (any, error)
+type Factory func(config.Listener) (resultValue any, err error)
 
 type Server struct {
 	Config   config.Config
@@ -37,13 +37,13 @@ type Server struct {
 	wg       sync.WaitGroup
 }
 
-func New(cfg config.Config, events *event.Writer, registry map[string]Factory) *Server {
+func New(cfg config.Config, events *event.Writer, registry map[string]Factory) (resultServer *Server) {
 	return &Server{Config: cfg, Events: events, Registry: registry, active: make(map[string]int)}
 }
 
-func (s *Server) Run(ctx context.Context) error {
+func (s *Server) Run(ctx context.Context) (err error) {
 	var (
-		closers []func() error
+		closers []func() (err error)
 		starts  []func()
 	)
 
@@ -56,9 +56,9 @@ func (s *Server) Run(ctx context.Context) error {
 	}()
 
 	for _, listener := range s.Config.Listeners {
-		closeFn, start, err := s.prepareListener(ctx, listener)
-		if err != nil {
-			return err
+		closeFn, start, localErr := s.prepareListener(ctx, listener)
+		if localErr != nil {
+			return localErr
 		}
 
 		closers = append(closers, closeFn)
@@ -74,43 +74,87 @@ func (s *Server) Run(ctx context.Context) error {
 	return nil
 }
 
-func (s *Server) prepareListener(ctx context.Context, listener config.Listener) (func() error, func(), error) {
+func (s *Server) prepareListener(
+	ctx context.Context,
+	listener config.Listener,
+) (
+	closeListener func() (err error),
+	startListener func(),
+	err error,
+) {
 	factory, ok := s.Registry[listener.Module]
 	if !ok {
 		return nil, nil, fmt.Errorf("%w: %s", ErrUnknownModule, listener.Module)
 	}
 
-	handler, err := factory(listener)
-	if err != nil {
-		return nil, nil, err
+	handler, localErr := factory(listener)
+	if localErr != nil {
+		return nil, nil, localErr
 	}
 
 	addr := net.JoinHostPort(s.Config.ListenIP, strconv.Itoa(listener.Port))
 
 	if listener.Transport == "udp" {
-		return s.prepareUDP(ctx, listener.Module, addr, handler)
+		return s.prepareUDP(
+			ctx,
+			listener.Module,
+			addr,
+			handler,
+		)
 	}
 
-	return s.prepareTCP(ctx, listener, addr, handler)
+	return s.prepareTCP(
+		ctx,
+		listener,
+		addr,
+		handler,
+	)
 }
 
-func (s *Server) prepareUDP(ctx context.Context, name, addr string, handler any) (func() error, func(), error) {
+func (s *Server) prepareUDP(
+	ctx context.Context,
+	name, addr string,
+	handler any,
+) (
+	closeListener func() (err error),
+	startListener func(),
+	err error,
+) {
 	udpHandler, ok := handler.(module.UDP)
 	if !ok {
 		return nil, nil, fmt.Errorf("%w: %s", ErrUnsupportedUDP, name)
 	}
 
-	packetConn, err := (&net.ListenConfig{}).ListenPacket(ctx, "udp", addr)
-	if err != nil {
-		return nil, nil, err
+	packetConn, localErr := (&net.ListenConfig{}).ListenPacket(ctx, "udp", addr)
+	if localErr != nil {
+		return nil, nil, localErr
 	}
 
-	start := func() { s.wg.Go(func() { s.udp(ctx, packetConn, udpHandler, name, addr) }) }
+	start := func() {
+		s.wg.Go(func() {
+			s.udp(
+				ctx,
+				packetConn,
+				udpHandler,
+				name,
+				addr,
+			)
+		})
+	}
 
 	return packetConn.Close, start, nil
 }
 
-func (s *Server) prepareTCP(ctx context.Context, listener config.Listener, addr string, handler any) (func() error, func(), error) {
+func (s *Server) prepareTCP(
+	ctx context.Context,
+	listener config.Listener,
+	addr string,
+	handler any,
+) (
+	closeListener func() (err error),
+	startListener func(),
+	err error,
+) {
 	tcpHandler, ok := handler.(module.TCP)
 	if !ok {
 		return nil, nil, fmt.Errorf("%w: %s", ErrUnsupportedTCP, listener.Module)
@@ -119,36 +163,53 @@ func (s *Server) prepareTCP(ctx context.Context, listener config.Listener, addr 
 	var tlsConfig *tls.Config
 
 	if listener.TLS != nil {
-		cert, err := tls.LoadX509KeyPair(listener.TLS.Cert, listener.TLS.Key)
-		if err != nil {
-			return nil, nil, err
+		cert, localErr := tls.LoadX509KeyPair(listener.TLS.Cert, listener.TLS.Key)
+		if localErr != nil {
+			return nil, nil, localErr
 		}
 
 		tlsConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 	}
 
-	conn, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
-	if err != nil {
-		return nil, nil, err
+	conn, localErr := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	if localErr != nil {
+		return nil, nil, localErr
 	}
 
 	if tlsConfig != nil {
 		conn = tls.NewListener(conn, tlsConfig)
 	}
 
-	start := func() { s.wg.Go(func() { s.tcp(ctx, conn, tcpHandler, listener.Module, addr) }) }
+	start := func() {
+		s.wg.Go(func() {
+			s.tcp(
+				ctx,
+				conn,
+				tcpHandler,
+				listener.Module,
+				addr,
+			)
+		})
+	}
 
 	return conn.Close, start, nil
 }
 
-func (s *Server) session(name, listener string, addr net.Addr) *module.Session {
+func (s *Server) session(name, listener string, addr net.Addr) (resultSession *module.Session) {
 	sourceIP, sourcePort := module.Source(addr)
 	id := strconv.FormatUint(s.next.Add(1), 10)
 
-	return &module.Session{ID: id, Name: name, Listener: listener, SourceIP: sourceIP, SourcePort: sourcePort, Emit: s.Events.Write}
+	return &module.Session{
+		ID:         id,
+		Name:       name,
+		Listener:   listener,
+		SourceIP:   sourceIP,
+		SourcePort: sourcePort,
+		Emit:       s.Events.Write,
+	}
 }
 
-func (s *Server) acquire(sourceIP string) bool {
+func (s *Server) acquire(sourceIP string) (resultOK bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -185,7 +246,13 @@ func (s *Server) tcp(ctx context.Context, listener net.Listener, handler module.
 			continue
 		}
 
-		s.accept(ctx, conn, handler, name, addr)
+		s.accept(
+			ctx,
+			conn,
+			handler,
+			name,
+			addr,
+		)
 	}
 }
 
@@ -241,7 +308,12 @@ func (s *Server) udp(ctx context.Context, packetConn net.PacketConn, handler mod
 		session := s.session(name, addr, peer)
 		session.Event("connect", "accepted", "")
 
-		reply := handler.ServePacket(ctx, buf[:size], peer, session)
+		reply := handler.ServePacket(
+			ctx,
+			buf[:size],
+			peer,
+			session,
+		)
 		if len(reply) > 0 && len(reply) <= size {
 			_, _ = packetConn.WriteTo(reply, peer)
 		}

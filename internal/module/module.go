@@ -15,7 +15,7 @@ type Session struct {
 	ID, Name, Listener string
 	SourceIP           string
 	SourcePort         int
-	Emit               func(event.Event) error
+	Emit               func(event.Event) (err error)
 }
 
 const maxDetailLength = 256
@@ -40,7 +40,7 @@ func (s *Session) Event(kind, outcome, detail string) {
 	}
 }
 
-func Source(a net.Addr) (string, int) {
+func Source(a net.Addr) (sourceIP string, sourcePort int) {
 	host, port, err := net.SplitHostPort(a.String())
 	if err != nil {
 		return a.String(), 0
@@ -52,8 +52,8 @@ func Source(a net.Addr) (string, int) {
 }
 
 type TCP interface {
-	ServeConn(ctx context.Context, conn net.Conn, session *Session) error
+	ServeConn(ctx context.Context, conn net.Conn, session *Session) (err error)
 }
 type UDP interface {
-	ServePacket(ctx context.Context, packet []byte, addr net.Addr, session *Session) []byte
+	ServePacket(ctx context.Context, packet []byte, addr net.Addr, session *Session) (resultBytes []byte)
 }

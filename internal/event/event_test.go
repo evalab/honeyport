@@ -41,8 +41,18 @@ func TestReopenAfterRotation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	assertOnlyEvent(t, rotated, "before", "after")
-	assertOnlyEvent(t, path, "after", "before")
+	assertOnlyEvent(
+		t,
+		rotated,
+		"before",
+		"after",
+	)
+	assertOnlyEvent(
+		t,
+		path,
+		"after",
+		"before",
+	)
 
 	if !errors.Is(writer.Write(event.Event{}), event.ErrClosed) {
 		t.Fatal("write after close must fail")
@@ -66,7 +76,10 @@ func assertOnlyEvent(t *testing.T, path, want, absent string) {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(string(content), `"event":"`+want+`"`) || strings.Contains(string(content), `"event":"`+absent+`"`) {
+	wantEvent := `"event":"` + want + `"`
+	absentEvent := `"event":"` + absent + `"`
+
+	if !strings.Contains(string(content), wantEvent) || strings.Contains(string(content), absentEvent) {
 		t.Fatalf("unexpected log at %s: %s", path, content)
 	}
 }

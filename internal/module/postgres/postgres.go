@@ -13,21 +13,21 @@ import (
 	"github.com/evalab/honeyport/internal/module"
 )
 
-func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) error {
-	code, err := readPostgresStartup(conn)
-	if err != nil {
-		return err
+func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) (err error) {
+	code, localErr := readPostgresStartup(conn)
+	if localErr != nil {
+		return localErr
 	}
 
 	if code == postgresSSLRequest {
-		_, err = conn.Write([]byte("N"))
-		if err != nil {
-			return err
+		_, localErr = conn.Write([]byte("N"))
+		if localErr != nil {
+			return localErr
 		}
 
-		code, err = readPostgresStartup(conn)
-		if err != nil {
-			return err
+		code, localErr = readPostgresStartup(conn)
+		if localErr != nil {
+			return localErr
 		}
 	}
 
@@ -38,19 +38,19 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 	return postgresLogin(conn, session)
 }
 
-func postgresLogin(conn net.Conn, session *module.Session) error {
+func postgresLogin(conn net.Conn, session *module.Session) (err error) {
 	session.Event("auth_attempt", "startup", "")
 
-	_, err := conn.Write([]byte{'R', 0, 0, 0, 8, 0, 0, 0, 3})
-	if err != nil {
-		return err
+	_, localErr := conn.Write([]byte{'R', 0, 0, 0, 8, 0, 0, 0, 3})
+	if localErr != nil {
+		return localErr
 	}
 
 	header := make([]byte, postgresMessageHeader)
 
-	_, err = io.ReadFull(conn, header)
-	if err != nil {
-		return err
+	_, localErr = io.ReadFull(conn, header)
+	if localErr != nil {
+		return localErr
 	}
 
 	size := int(binary.BigEndian.Uint32(header[1:]))
@@ -58,9 +58,9 @@ func postgresLogin(conn net.Conn, session *module.Session) error {
 		return errInvalidPostgresPacket
 	}
 
-	_, err = io.CopyN(io.Discard, conn, int64(size-packetHeaderSize))
-	if err != nil {
-		return err
+	_, localErr = io.CopyN(io.Discard, conn, int64(size-packetHeaderSize))
+	if localErr != nil {
+		return localErr
 	}
 
 	session.Event("auth_attempt", "denied", "")
@@ -68,24 +68,24 @@ func postgresLogin(conn net.Conn, session *module.Session) error {
 	return postgresDenial(conn)
 }
 
-func postgresDenial(conn net.Conn) error {
+func postgresDenial(conn net.Conn) (err error) {
 	fields := []byte("SFATAL\x00C28P01\x00Mpassword authentication failed\x00\x00")
 	packet := make([]byte, postgresMessageHeader, postgresMessageHeader+len(fields))
 	packet[0] = 'E'
 	binary.BigEndian.PutUint32(packet[1:], uint32(packetHeaderSize+len(fields)))
 	packet = append(packet, fields...)
 
-	_, err := conn.Write(packet)
+	_, localErr := conn.Write(packet)
 
-	return err
+	return localErr
 }
 
-func readPostgresStartup(conn net.Conn) (uint32, error) {
+func readPostgresStartup(conn net.Conn) (startupCode uint32, err error) {
 	header := make([]byte, postgresStartupMin)
 
-	_, err := io.ReadFull(conn, header)
-	if err != nil {
-		return 0, err
+	_, localErr := io.ReadFull(conn, header)
+	if localErr != nil {
+		return 0, localErr
 	}
 
 	size := int(binary.BigEndian.Uint32(header[:packetHeaderSize]))
@@ -93,9 +93,9 @@ func readPostgresStartup(conn net.Conn) (uint32, error) {
 		return 0, errInvalidPostgresPacket
 	}
 
-	_, err = io.CopyN(io.Discard, conn, int64(size-postgresStartupMin))
-	if err != nil {
-		return 0, err
+	_, localErr = io.CopyN(io.Discard, conn, int64(size-postgresStartupMin))
+	if localErr != nil {
+		return 0, localErr
 	}
 
 	return binary.BigEndian.Uint32(header[packetHeaderSize:]), nil
@@ -114,5 +114,5 @@ var errInvalidPostgresPacket = errors.New("invalid PostgreSQL packet")
 
 type Handler struct{}
 
-func New(_ config.Listener) (any, error) { return Handler{}, nil }
-func Registry() map[string]core.Factory  { return map[string]core.Factory{"postgres": New} }
+func New(_ config.Listener) (resultValue any, err error) { return Handler{}, nil }
+func Registry() (resultMap map[string]core.Factory)      { return map[string]core.Factory{"postgres": New} }

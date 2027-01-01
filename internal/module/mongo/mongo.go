@@ -41,19 +41,21 @@ var errPacket = errors.New("invalid MongoDB message")
 
 type Handler struct{}
 
-func New(_ config.Listener) (any, error) { return Handler{}, nil }
-func Registry() map[string]core.Factory  { return map[string]core.Factory{"mongo": New} }
+func New(_ config.Listener) (resultValue any, err error) { return Handler{}, nil }
+func Registry() (resultMap map[string]core.Factory)      { return map[string]core.Factory{"mongo": New} }
 
-func (Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) error {
+func (Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) (err error) {
 	for {
-		packet, opcode, requestID, err := readMessage(conn)
-		if err != nil {
-			return err
+		packet, opcode, requestID, localErr := readMessage(conn)
+		if localErr != nil {
+			return localErr
 		}
 
-		command, err := commandName(packet, opcode)
-		if err != nil {
-			return err
+		var command string
+
+		command, localErr = commandName(packet, opcode)
+		if localErr != nil {
+			return localErr
 		}
 
 		response := errorDocument()
@@ -67,19 +69,24 @@ func (Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Sessi
 			session.Event("protected_request", "denied", command)
 		}
 
-		err = writeMessage(conn, opcode, requestID, response)
-		if err != nil {
-			return err
+		localErr = writeMessage(
+			conn,
+			opcode,
+			requestID,
+			response,
+		)
+		if localErr != nil {
+			return localErr
 		}
 	}
 }
 
-func readMessage(conn net.Conn) ([]byte, int32, int32, error) {
+func readMessage(conn net.Conn) (messageBody []byte, messageOpcode int32, messageID int32, err error) {
 	header := make([]byte, headerSize)
 
-	_, err := io.ReadFull(conn, header)
-	if err != nil {
-		return nil, 0, 0, err
+	_, localErr := io.ReadFull(conn, header)
+	if localErr != nil {
+		return nil, 0, 0, localErr
 	}
 
 	size := int(binary.LittleEndian.Uint32(header[:4]))
@@ -89,18 +96,18 @@ func readMessage(conn net.Conn) ([]byte, int32, int32, error) {
 
 	packet := make([]byte, size-headerSize)
 
-	_, err = io.ReadFull(conn, packet)
-	if err != nil {
-		return nil, 0, 0, err
+	_, localErr = io.ReadFull(conn, packet)
+	if localErr != nil {
+		return nil, 0, 0, localErr
 	}
 
 	return packet, int32(binary.LittleEndian.Uint32(header[12:16])), int32(binary.LittleEndian.Uint32(header[4:8])), nil
 }
 
-func commandName(packet []byte, opcode int32) (string, error) {
-	document, err := commandDocument(packet, opcode)
-	if err != nil {
-		return "", err
+func commandName(packet []byte, opcode int32) (resultText string, err error) {
+	document, localErr := commandDocument(packet, opcode)
+	if localErr != nil {
+		return "", localErr
 	}
 
 	if len(document) < minDocument {
@@ -122,7 +129,7 @@ func commandName(packet []byte, opcode int32) (string, error) {
 	return string(key[:end]), nil
 }
 
-func commandDocument(packet []byte, opcode int32) ([]byte, error) {
+func commandDocument(packet []byte, opcode int32) (resultBytes []byte, err error) {
 	switch opcode {
 	case opMsg:
 		if len(packet) < opMsgMinSize || packet[4] != 0 {
@@ -146,7 +153,7 @@ func commandDocument(packet []byte, opcode int32) ([]byte, error) {
 	}
 }
 
-func writeMessage(conn net.Conn, requestOpcode, requestID int32, document []byte) error {
+func writeMessage(conn net.Conn, requestOpcode, requestID int32, document []byte) (err error) {
 	var body []byte
 
 	opcode := int32(opMsg)
@@ -164,12 +171,12 @@ func writeMessage(conn net.Conn, requestOpcode, requestID int32, document []byte
 	binary.LittleEndian.PutUint32(header[4:8], 1)
 	binary.LittleEndian.PutUint32(header[8:12], uint32(requestID))
 	binary.LittleEndian.PutUint32(header[12:16], uint32(opcode))
-	_, err := conn.Write(append(header, body...))
+	_, localErr := conn.Write(append(header, body...))
 
-	return err
+	return localErr
 }
 
-func helloDocument() []byte {
+func helloDocument() (resultBytes []byte) {
 	fields := make([]byte, 0, helloCapacity)
 	fields = appendBool(fields, "isWritablePrimary", true)
 	fields = appendBool(fields, "ismaster", true)
@@ -185,7 +192,7 @@ func helloDocument() []byte {
 	return document(fields)
 }
 
-func errorDocument() []byte {
+func errorDocument() (resultBytes []byte) {
 	fields := make([]byte, 0, errorCapacity)
 	fields = appendString(fields, "errmsg", "Authentication failed")
 	fields = appendString(fields, "codeName", "AuthenticationFailed")
@@ -195,7 +202,7 @@ func errorDocument() []byte {
 	return document(fields)
 }
 
-func document(fields []byte) []byte {
+func document(fields []byte) (resultBytes []byte) {
 	result := make([]byte, bsonHeaderSize, len(fields)+bsonHeaderSize+1)
 	result = append(result, fields...)
 	result = append(result, 0)
@@ -204,7 +211,7 @@ func document(fields []byte) []byte {
 	return result
 }
 
-func appendBool(fields []byte, key string, value bool) []byte {
+func appendBool(fields []byte, key string, value bool) (resultBytes []byte) {
 	fields = append(fields, bsonBool)
 	fields = append(fields, key...)
 
@@ -216,7 +223,7 @@ func appendBool(fields []byte, key string, value bool) []byte {
 	return append(fields, 0)
 }
 
-func appendInt(fields []byte, key string, value int32) []byte {
+func appendInt(fields []byte, key string, value int32) (resultBytes []byte) {
 	fields = append(fields, bsonInt)
 	fields = append(fields, key...)
 	fields = append(fields, 0)
@@ -224,7 +231,7 @@ func appendInt(fields []byte, key string, value int32) []byte {
 	return binary.LittleEndian.AppendUint32(fields, uint32(value))
 }
 
-func appendString(fields []byte, key, value string) []byte {
+func appendString(fields []byte, key, value string) (resultBytes []byte) {
 	fields = append(fields, bsonString)
 	fields = append(fields, key...)
 	fields = append(fields, 0)

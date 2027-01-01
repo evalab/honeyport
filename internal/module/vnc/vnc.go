@@ -12,27 +12,27 @@ import (
 	"github.com/evalab/honeyport/internal/module"
 )
 
-func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) error {
-	_, err := io.WriteString(conn, "RFB 003.008\n")
-	if err != nil {
-		return err
+func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) (err error) {
+	_, localErr := io.WriteString(conn, "RFB 003.008\n")
+	if localErr != nil {
+		return localErr
 	}
 
 	packet := make([]byte, vncChallengeSize)
 
-	_, err = io.ReadFull(conn, packet[:12])
-	if err != nil {
-		return err
+	_, localErr = io.ReadFull(conn, packet[:12])
+	if localErr != nil {
+		return localErr
 	}
 
-	_, err = conn.Write([]byte{1, 2})
-	if err != nil {
-		return err
+	_, localErr = conn.Write([]byte{1, 2})
+	if localErr != nil {
+		return localErr
 	}
 
-	_, err = io.ReadFull(conn, packet[:1])
-	if err != nil {
-		return err
+	_, localErr = io.ReadFull(conn, packet[:1])
+	if localErr != nil {
+		return localErr
 	}
 
 	session.Event("auth_attempt", "selected", "")
@@ -44,29 +44,29 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 	return vncPassword(conn, session, packet)
 }
 
-func vncPassword(conn net.Conn, session *module.Session, packet []byte) error {
+func vncPassword(conn net.Conn, session *module.Session, packet []byte) (err error) {
 	challenge := make([]byte, vncChallengeSize)
 
-	_, err := rand.Read(challenge)
-	if err != nil {
-		return err
+	_, localErr := rand.Read(challenge)
+	if localErr != nil {
+		return localErr
 	}
 
-	_, err = conn.Write(challenge)
-	if err != nil {
-		return err
+	_, localErr = conn.Write(challenge)
+	if localErr != nil {
+		return localErr
 	}
 
-	_, err = io.ReadFull(conn, packet)
-	if err != nil {
-		return err
+	_, localErr = io.ReadFull(conn, packet)
+	if localErr != nil {
+		return localErr
 	}
 
 	session.Event("auth_attempt", "denied", "")
 
-	_, err = conn.Write([]byte{0, 0, 0, 1})
+	_, localErr = conn.Write([]byte{0, 0, 0, 1})
 
-	return err
+	return localErr
 }
 
 const (
@@ -76,5 +76,5 @@ const (
 
 type Handler struct{}
 
-func New(_ config.Listener) (any, error) { return Handler{}, nil }
-func Registry() map[string]core.Factory  { return map[string]core.Factory{"vnc": New} }
+func New(_ config.Listener) (resultValue any, err error) { return Handler{}, nil }
+func Registry() (resultMap map[string]core.Factory)      { return map[string]core.Factory{"vnc": New} }

@@ -15,12 +15,12 @@ import (
 	"github.com/evalab/honeyport/internal/module"
 )
 
-func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) error {
+func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) (err error) {
 	reader := bufio.NewReader(io.LimitReader(conn, maxRequestInput))
 
-	req, err := http.ReadRequest(reader)
-	if err != nil {
-		return err
+	req, localErr := http.ReadRequest(reader)
+	if localErr != nil {
+		return localErr
 	}
 	defer req.Body.Close()
 
@@ -54,7 +54,7 @@ func (h Handler) recordHTTPRequest(req *http.Request, session *module.Session) {
 	}
 }
 
-func (h Handler) httpResponse(req *http.Request, session *module.Session) (int, string) {
+func (h Handler) httpResponse(req *http.Request, session *module.Session) (statusCode int, body string) {
 	if h.name == "docker" {
 		return dockerResponse(req)
 	}
@@ -71,7 +71,7 @@ func (h Handler) httpResponse(req *http.Request, session *module.Session) (int, 
 	}
 }
 
-func dockerResponse(req *http.Request) (int, string) {
+func dockerResponse(req *http.Request) (statusCode int, body string) {
 	path := dockerPath(req.URL.Path)
 
 	switch {
@@ -88,7 +88,7 @@ func dockerResponse(req *http.Request) (int, string) {
 	}
 }
 
-func dockerPath(path string) string {
+func dockerPath(path string) (resultText string) {
 	version, ok := strings.CutPrefix(path, "/v")
 	if !ok {
 		return path
@@ -99,7 +99,9 @@ func dockerPath(path string) string {
 		return path
 	}
 
-	major, minor, ok := strings.Cut(version[:separator], ".")
+	var major, minor string
+
+	major, minor, ok = strings.Cut(version[:separator], ".")
 	if !ok || !decimal(major) || !decimal(minor) {
 		return path
 	}
@@ -107,7 +109,7 @@ func dockerPath(path string) string {
 	return version[separator:]
 }
 
-func decimal(part string) bool {
+func decimal(part string) (resultOK bool) {
 	if part == "" {
 		return false
 	}
@@ -121,14 +123,19 @@ func decimal(part string) bool {
 	return true
 }
 
-func (h Handler) isWordPress() bool {
-	return h.name == "wordpress" || (h.name == "http" && (len(h.scenarios) == 0 || slices.Contains(h.scenarios, "wordpress")))
+func (h Handler) isWordPress() (resultOK bool) {
+	if h.name == "wordpress" {
+		return true
+	}
+
+	return h.name == "http" && (len(h.scenarios) == 0 || slices.Contains(h.scenarios, "wordpress"))
 }
-func (h Handler) isAPI() bool {
+
+func (h Handler) isAPI() (resultOK bool) {
 	return h.name == "api" || (h.name == "http" && (len(h.scenarios) == 0 || slices.Contains(h.scenarios, "api")))
 }
 
-func wordpressResponse(req *http.Request, session *module.Session) (int, string) {
+func wordpressResponse(req *http.Request, session *module.Session) (statusCode int, body string) {
 	if req.Method != http.MethodPost {
 		return http.StatusOK, "<html><form method=post><input name=log><input name=pwd type=password></form></html>"
 	}
@@ -145,10 +152,10 @@ type Handler struct {
 	scenarios []string
 }
 
-func Registry() map[string]core.Factory {
+func Registry() (resultMap map[string]core.Factory) {
 	factories := make(map[string]core.Factory)
 	for _, name := range []string{"http", "wordpress", "api", "docker"} {
-		factories[name] = func(listener config.Listener) (any, error) {
+		factories[name] = func(listener config.Listener) (resultValue any, err error) {
 			return Handler{name: name, scenarios: listener.Scenarios}, nil
 		}
 	}

@@ -25,7 +25,7 @@ const (
 	udpSessionTTL   = 30 * time.Second
 )
 
-func (h Handler) ServePacket(_ context.Context, packet []byte, peer net.Addr, session *module.Session) []byte {
+func (h Handler) ServePacket(_ context.Context, packet []byte, peer net.Addr, session *module.Session) (resultBytes []byte) {
 	if h.udp == nil || len(packet) < udpHeaderSize {
 		return nil
 	}
@@ -42,7 +42,7 @@ func (h Handler) ServePacket(_ context.Context, packet []byte, peer net.Addr, se
 	return nil
 }
 
-func (h Handler) udpSyn(packet []byte, peer net.Addr, session *module.Session) []byte {
+func (h Handler) udpSyn(packet []byte, peer net.Addr, session *module.Session) (resultBytes []byte) {
 	if !validSyn(packet) {
 		return nil
 	}
@@ -72,7 +72,7 @@ func (h Handler) udpSyn(packet []byte, peer net.Addr, session *module.Session) [
 	return reply
 }
 
-func validSyn(packet []byte) bool {
+func validSyn(packet []byte) (resultOK bool) {
 	if len(packet) < udpMinMTU || binary.LittleEndian.Uint32(packet[:4]) != ^uint32(0) {
 		return false
 	}
@@ -102,7 +102,7 @@ func (h Handler) udpAck(packet []byte, peer net.Addr, session *module.Session) {
 	session.Event("udp_handshake", "accepted", "")
 }
 
-func (sessions *udpSessions) track(peer string, sequence uint32, id string) bool {
+func (sessions *udpSessions) track(peer string, sequence uint32, id string) (resultOK bool) {
 	sessions.mu.Lock()
 	defer sessions.mu.Unlock()
 
@@ -122,7 +122,7 @@ func (sessions *udpSessions) track(peer string, sequence uint32, id string) bool
 	return true
 }
 
-func (sessions *udpSessions) pop(peer string) (udpSession, bool) {
+func (sessions *udpSessions) pop(peer string) (resultUDPSession udpSession, resultOK bool) {
 	sessions.mu.Lock()
 	defer sessions.mu.Unlock()
 

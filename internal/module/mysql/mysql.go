@@ -13,12 +13,12 @@ import (
 	"github.com/evalab/honeyport/internal/module"
 )
 
-func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) error {
+func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) (err error) {
 	challenge := make([]byte, mysqlChallengeSize)
 
-	_, err := rand.Read(challenge)
-	if err != nil {
-		return err
+	_, localErr := rand.Read(challenge)
+	if localErr != nil {
+		return localErr
 	}
 
 	payload := make([]byte, 0, mysqlHandshakeCapacity)
@@ -36,18 +36,23 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 	payload = append(payload, challenge[mysqlChallengeFirst:]...)
 	payload = append(payload, []byte("\x00mysql_native_password\x00")...)
 
-	head := []byte{byte(len(payload)), byte(len(payload) >> mysqlPacketLengthShift), byte(len(payload) >> mysqlPacketHighShift), 0}
+	head := []byte{
+		byte(len(payload)),
+		byte(len(payload) >> mysqlPacketLengthShift),
+		byte(len(payload) >> mysqlPacketHighShift),
+		0,
+	}
 
-	_, err = conn.Write(append(head, payload...))
-	if err != nil {
-		return err
+	_, localErr = conn.Write(append(head, payload...))
+	if localErr != nil {
+		return localErr
 	}
 
 	hdr := make([]byte, mysqlHeaderSize)
 
-	_, err = io.ReadFull(conn, hdr)
-	if err != nil {
-		return err
+	_, localErr = io.ReadFull(conn, hdr)
+	if localErr != nil {
+		return localErr
 	}
 
 	count := int(hdr[0]) | int(hdr[1])<<mysqlPacketLengthShift | int(hdr[2])<<mysqlPacketHighShift
@@ -55,17 +60,17 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 		return nil
 	}
 
-	_, err = io.CopyN(io.Discard, conn, int64(count))
-	if err != nil {
-		return err
+	_, localErr = io.CopyN(io.Discard, conn, int64(count))
+	if localErr != nil {
+		return localErr
 	}
 
 	session.Event("auth_attempt", "denied", "")
 
 	msg := []byte("\xff\x15\x04#28000Access denied")
-	_, err = conn.Write(append([]byte{byte(len(msg)), 0, 0, 2}, msg...))
+	_, localErr = conn.Write(append([]byte{byte(len(msg)), 0, 0, 2}, msg...))
 
-	return err
+	return localErr
 }
 
 const (
@@ -87,5 +92,5 @@ const (
 
 type Handler struct{}
 
-func New(_ config.Listener) (any, error) { return Handler{}, nil }
-func Registry() map[string]core.Factory  { return map[string]core.Factory{"mysql": New} }
+func New(_ config.Listener) (resultValue any, err error) { return Handler{}, nil }
+func Registry() (resultMap map[string]core.Factory)      { return map[string]core.Factory{"mysql": New} }

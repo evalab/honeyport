@@ -22,7 +22,9 @@ func TestNTLMChallengeAndDenial(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	value, err := rdp.New(config.Listener{StartTLS: &certificate})
+	var value any
+
+	value, err = rdp.New(config.Listener{StartTLS: &certificate})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +42,12 @@ func TestNTLMChallengeAndDenial(t *testing.T) {
 	events := make(chan event.Event, 1)
 	go serveTestConn(handler, server, events)
 
-	secure := exchangeCredSSP(t, client, certificate.Cert, ntlmRequest(1))
+	secure := exchangeCredSSP(
+		t,
+		client,
+		certificate.Cert,
+		ntlmRequest(1),
+	)
 	checkChallenge(t, readDER(t, secure))
 
 	_, err = secure.Write(ntlmRequest(3))
@@ -63,7 +70,7 @@ func TestNTLMChallengeAndDenial(t *testing.T) {
 	}
 }
 
-func ntlmRequest(kind uint32) []byte {
+func ntlmRequest(kind uint32) (resultBytes []byte) {
 	message := make([]byte, 12)
 	copy(message, "NTLMSSP\x00")
 	binary.LittleEndian.PutUint32(message[8:], kind)
@@ -74,11 +81,11 @@ func ntlmRequest(kind uint32) []byte {
 	return testDER(0x30, append(version, nego...))
 }
 
-func testDER(tag byte, value []byte) []byte {
+func testDER(tag byte, value []byte) (resultBytes []byte) {
 	return append([]byte{tag, byte(len(value))}, value...)
 }
 
-func readDER(t *testing.T, reader io.Reader) []byte {
+func readDER(t *testing.T, reader io.Reader) (resultBytes []byte) {
 	t.Helper()
 
 	header := make([]byte, 2)

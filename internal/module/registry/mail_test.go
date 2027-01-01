@@ -27,7 +27,9 @@ func TestSMTPStartTLSAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	value, err := registry.All()["smtp"](config.Listener{StartTLS: &certificate})
+	var value any
+
+	value, err = registry.All()["smtp"](config.Listener{StartTLS: &certificate})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,14 +73,14 @@ func TestSMTPStartTLSAndAuth(t *testing.T) {
 func serveSMTP(handler module.TCP, conn net.Conn, events chan<- event.Event) {
 	defer conn.Close()
 
-	_ = handler.ServeConn(context.Background(), conn, &module.Session{Emit: func(e event.Event) error {
+	_ = handler.ServeConn(context.Background(), conn, &module.Session{Emit: func(e event.Event) (err error) {
 		events <- e
 
 		return nil
 	}})
 }
 
-func clientTLS(t *testing.T, conn net.Conn, path string) *tls.Conn {
+func clientTLS(t *testing.T, conn net.Conn, path string) (resultConn *tls.Conn) {
 	t.Helper()
 
 	encoded, err := os.ReadFile(path)

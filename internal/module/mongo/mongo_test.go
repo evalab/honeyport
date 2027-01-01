@@ -21,7 +21,7 @@ func TestHelloAndAuthentication(t *testing.T) {
 
 	_ = client.SetDeadline(time.Now().Add(2 * time.Second))
 	events := make(chan event.Event, 4)
-	session := &module.Session{Name: "mongo", Emit: func(e event.Event) error {
+	session := &module.Session{Name: "mongo", Emit: func(e event.Event) (err error) {
 		events <- e
 
 		return nil
@@ -81,7 +81,7 @@ func exchange(t *testing.T, client net.Conn, command string) {
 	}
 }
 
-func bsonCommand(name string) []byte {
+func bsonCommand(name string) (resultBytes []byte) {
 	fields := []byte{16}
 	fields = append(fields, name...)
 	fields = append(fields, 0)

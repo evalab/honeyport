@@ -52,7 +52,7 @@ type Writer struct {
 	writeErr   atomic.Pointer[writeFailure]
 }
 
-func New(path string, queueSize int) (*Writer, error) {
+func New(path string, queueSize int) (resultWriter *Writer, err error) {
 	if queueSize < 1 {
 		return nil, ErrInvalidQueueSize
 	}
@@ -62,9 +62,9 @@ func New(path string, queueSize int) (*Writer, error) {
 	}
 
 	if path != "" {
-		file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, logFileMode)
-		if err != nil {
-			return nil, err
+		file, localErr := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, logFileMode)
+		if localErr != nil {
+			return nil, localErr
 		}
 
 		writer.file = file
@@ -76,7 +76,7 @@ func New(path string, queueSize int) (*Writer, error) {
 	return writer, nil
 }
 
-func (writer *Writer) Write(entry Event) error {
+func (writer *Writer) Write(entry Event) (err error) {
 	entry.Time = time.Now().UTC()
 
 	writer.enqueueMu.Lock()
@@ -97,9 +97,9 @@ func (writer *Writer) Write(entry Event) error {
 	}
 }
 
-func (writer *Writer) Dropped() uint64 { return writer.dropped.Load() }
+func (writer *Writer) Dropped() (resultUint64 uint64) { return writer.dropped.Load() }
 
-func (writer *Writer) LastError() error {
+func (writer *Writer) LastError() (err error) {
 	value := writer.writeErr.Load()
 	if value == nil {
 		return nil
@@ -108,7 +108,7 @@ func (writer *Writer) LastError() error {
 	return value.err
 }
 
-func (writer *Writer) Reopen() error {
+func (writer *Writer) Reopen() (err error) {
 	if writer.path == "" {
 		return nil
 	}
@@ -120,9 +120,9 @@ func (writer *Writer) Reopen() error {
 		return ErrClosed
 	}
 
-	file, err := os.OpenFile(writer.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, logFileMode)
-	if err != nil {
-		return err
+	file, localErr := os.OpenFile(writer.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, logFileMode)
+	if localErr != nil {
+		return localErr
 	}
 
 	result := make(chan error, 1)
@@ -131,7 +131,7 @@ func (writer *Writer) Reopen() error {
 	return <-result
 }
 
-func (writer *Writer) Close() error {
+func (writer *Writer) Close() (err error) {
 	writer.enqueueMu.Lock()
 	if writer.closed {
 		writer.enqueueMu.Unlock()

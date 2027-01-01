@@ -42,10 +42,10 @@ var errUnsupportedCredSSP = errors.New("unsupported CredSSP authentication")
 
 const ntlmSignature = "NTLMSSP\x00"
 
-func serveCredSSP(conn net.Conn, session *module.Session) error {
-	first, err := readTSRequest(conn)
-	if err != nil {
-		return err
+func serveCredSSP(conn net.Conn, session *module.Session) (err error) {
+	first, localErr := readTSRequest(conn)
+	if localErr != nil {
+		return localErr
 	}
 
 	if ntlmMessageType(first) != ntlmNegotiate {
@@ -54,19 +54,23 @@ func serveCredSSP(conn net.Conn, session *module.Session) error {
 		return writeCredSSPError(conn)
 	}
 
-	challenge, err := ntlmChallenge()
-	if err != nil {
-		return err
+	var challenge []byte
+
+	challenge, localErr = ntlmChallenge()
+	if localErr != nil {
+		return localErr
 	}
 
-	_, err = conn.Write(credSSPChallenge(challenge))
-	if err != nil {
-		return err
+	_, localErr = conn.Write(credSSPChallenge(challenge))
+	if localErr != nil {
+		return localErr
 	}
 
-	second, err := readTSRequest(conn)
-	if err != nil {
-		return err
+	var second []byte
+
+	second, localErr = readTSRequest(conn)
+	if localErr != nil {
+		return localErr
 	}
 
 	if ntlmMessageType(second) != ntlmAuthenticate {
@@ -78,7 +82,7 @@ func serveCredSSP(conn net.Conn, session *module.Session) error {
 	return writeCredSSPError(conn)
 }
 
-func ntlmMessageType(packet []byte) uint32 {
+func ntlmMessageType(packet []byte) (resultUint32 uint32) {
 	position := bytes.Index(packet, []byte(ntlmSignature))
 	if position < 0 || len(packet) < position+ntlmSignatureLen+ntlmTypeSize {
 		return 0
@@ -87,16 +91,16 @@ func ntlmMessageType(packet []byte) uint32 {
 	return binary.LittleEndian.Uint32(packet[position+ntlmSignatureLen:])
 }
 
-func ntlmChallenge() ([]byte, error) {
+func ntlmChallenge() (resultBytes []byte, err error) {
 	packet := make([]byte, ntlmChallengeLen)
 	copy(packet, ntlmSignature)
 	binary.LittleEndian.PutUint32(packet[ntlmSignatureLen:], ntlmChallengeType)
 	binary.LittleEndian.PutUint32(packet[16:20], ntlmTargetOffset)
 	binary.LittleEndian.PutUint32(packet[20:24], ntlmFlags)
 
-	_, err := io.ReadFull(rand.Reader, packet[24:32])
-	if err != nil {
-		return nil, err
+	_, localErr := io.ReadFull(rand.Reader, packet[24:32])
+	if localErr != nil {
+		return nil, localErr
 	}
 
 	binary.LittleEndian.PutUint16(packet[40:42], ntlmTargetLength)
@@ -106,7 +110,7 @@ func ntlmChallenge() ([]byte, error) {
 	return packet, nil
 }
 
-func credSSPChallenge(challenge []byte) []byte {
+func credSSPChallenge(challenge []byte) (resultBytes []byte) {
 	state := der(derContext0, der(derEnumerated, []byte{1}))
 	mechanism := der(derContext1, der(derOID, []byte{0x2b, 0x06, 0x01, 0x04, 0x01, 0x82, 0x37, 0x02, 0x02, 0x0a}))
 	response := der(derContext2, der(derOctets, challenge))
@@ -115,22 +119,22 @@ func credSSPChallenge(challenge []byte) []byte {
 	return credSSPToken(spnego)
 }
 
-func credSSPToken(token []byte) []byte {
+func credSSPToken(token []byte) (resultBytes []byte) {
 	version := der(derContext0, der(derInteger, []byte{6}))
 	nego := der(derContext1, der(derSequence, der(derSequence, der(derContext0, der(derOctets, token)))))
 
 	return der(derSequence, append(version, nego...))
 }
 
-func writeCredSSPError(conn net.Conn) error {
+func writeCredSSPError(conn net.Conn) (err error) {
 	version := der(derContext0, der(derInteger, []byte{6}))
 	status := der(derContext4, der(derInteger, []byte{0, 0xc0, 0, 0, 0x6d}))
-	_, err := conn.Write(der(derSequence, append(version, status...)))
+	_, localErr := conn.Write(der(derSequence, append(version, status...)))
 
-	return err
+	return localErr
 }
 
-func der(tag byte, payload []byte) []byte {
+func der(tag byte, payload []byte) (resultBytes []byte) {
 	encoded := make([]byte, 0, len(payload)+derMaxHeader)
 	encoded = append(encoded, tag)
 

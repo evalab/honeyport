@@ -14,31 +14,31 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 )
 
-func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) error {
+func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) (err error) {
 	serverConfig := *h.server
-	serverConfig.PasswordCallback = func(meta gossh.ConnMetadata, password []byte) (*gossh.Permissions, error) {
+	serverConfig.PasswordCallback = func(meta gossh.ConnMetadata, password []byte) (resultPermissions *gossh.Permissions, err error) {
 		session.Event("auth_attempt", "denied", meta.User())
 
 		return nil, errAuthenticationFailed
 	}
-	serverConfig.PublicKeyCallback = func(meta gossh.ConnMetadata, _ gossh.PublicKey) (*gossh.Permissions, error) {
+	serverConfig.PublicKeyCallback = func(meta gossh.ConnMetadata, _ gossh.PublicKey) (resultPermissions *gossh.Permissions, err error) {
 		session.Event("auth_attempt", "denied", meta.User())
 
 		return nil, errAuthenticationFailed
 	}
 	serverConfig.KeyboardInteractiveCallback = func(
 		meta gossh.ConnMetadata, _ gossh.KeyboardInteractiveChallenge,
-	) (*gossh.Permissions, error) {
+	) (resultPermissions *gossh.Permissions, err error) {
 		session.Event("auth_attempt", "denied", meta.User())
 
 		return nil, errAuthenticationFailed
 	}
-	serverConn, channels, requests, err := gossh.NewServerConn(conn, &serverConfig)
+	serverConn, channels, requests, localErr := gossh.NewServerConn(conn, &serverConfig)
 	_ = serverConn
 	_ = channels
 	_ = requests
 
-	return err
+	return localErr
 }
 
 const sshKeyBits = 2048
@@ -47,15 +47,17 @@ var errAuthenticationFailed = errors.New("authentication failed")
 
 type Handler struct{ server *gossh.ServerConfig }
 
-func New(_ config.Listener) (any, error) {
-	key, err := rsa.GenerateKey(rand.Reader, sshKeyBits)
-	if err != nil {
-		return nil, err
+func New(_ config.Listener) (resultValue any, err error) {
+	key, localErr := rsa.GenerateKey(rand.Reader, sshKeyBits)
+	if localErr != nil {
+		return nil, localErr
 	}
 
-	signer, err := gossh.NewSignerFromKey(key)
-	if err != nil {
-		return nil, err
+	var signer gossh.Signer
+
+	signer, localErr = gossh.NewSignerFromKey(key)
+	if localErr != nil {
+		return nil, localErr
 	}
 
 	serverConfig := &gossh.ServerConfig{}
@@ -63,4 +65,4 @@ func New(_ config.Listener) (any, error) {
 
 	return Handler{server: serverConfig}, nil
 }
-func Registry() map[string]core.Factory { return map[string]core.Factory{"ssh": New} }
+func Registry() (resultMap map[string]core.Factory) { return map[string]core.Factory{"ssh": New} }

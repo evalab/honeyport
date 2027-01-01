@@ -25,7 +25,9 @@ func TestCredSSPStart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	value, err := rdp.New(config.Listener{StartTLS: &certificate})
+	var value any
+
+	value, err = rdp.New(config.Listener{StartTLS: &certificate})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +45,12 @@ func TestCredSSPStart(t *testing.T) {
 	events := make(chan event.Event, 1)
 	go serveTestConn(handler, server, events)
 
-	_ = exchangeCredSSP(t, client, certificate.Cert, []byte{0x30, 0x05, 0xa0, 0x03, 0x02, 0x01, 0x06})
+	_ = exchangeCredSSP(
+		t,
+		client,
+		certificate.Cert,
+		[]byte{0x30, 0x05, 0xa0, 0x03, 0x02, 0x01, 0x06},
+	)
 
 	select {
 	case e := <-events:
@@ -58,14 +65,14 @@ func TestCredSSPStart(t *testing.T) {
 func serveTestConn(handler rdp.Handler, conn net.Conn, events chan<- event.Event) {
 	defer conn.Close()
 
-	_ = handler.ServeConn(context.Background(), conn, &module.Session{Emit: func(e event.Event) error {
+	_ = handler.ServeConn(context.Background(), conn, &module.Session{Emit: func(e event.Event) (err error) {
 		events <- e
 
 		return nil
 	}})
 }
 
-func exchangeCredSSP(t *testing.T, conn net.Conn, certPath string, first []byte) *tls.Conn {
+func exchangeCredSSP(t *testing.T, conn net.Conn, certPath string, first []byte) (resultConn *tls.Conn) {
 	t.Helper()
 
 	request := []byte{3, 0, 0, 19, 14, 0xe0, 0, 0, 0, 0, 0, 1, 0, 8, 0, 2, 0, 0, 0}
@@ -88,7 +95,9 @@ func exchangeCredSSP(t *testing.T, conn net.Conn, certPath string, first []byte)
 
 	roots := x509.NewCertPool()
 
-	certPEM, err := os.ReadFile(certPath)
+	var certPEM []byte
+
+	certPEM, err = os.ReadFile(certPath)
 	if err != nil {
 		t.Fatal(err)
 	}

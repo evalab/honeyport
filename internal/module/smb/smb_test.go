@@ -27,7 +27,7 @@ func TestNegotiateThenSessionSetup(t *testing.T) {
 	go func() {
 		defer server.Close()
 
-		_ = handler.ServeConn(context.Background(), server, &module.Session{Emit: func(e event.Event) error {
+		_ = handler.ServeConn(context.Background(), server, &module.Session{Emit: func(e event.Event) (err error) {
 			events <- e
 
 			return nil
@@ -63,7 +63,7 @@ func TestNegotiateThenSessionSetup(t *testing.T) {
 	}
 }
 
-func request(command uint16, body []byte) []byte {
+func request(command uint16, body []byte) (resultBytes []byte) {
 	packet := make([]byte, 64, 64+len(body))
 	copy(packet[:4], []byte{0xfe, 'S', 'M', 'B'})
 	binary.LittleEndian.PutUint16(packet[4:6], 64)
@@ -82,7 +82,7 @@ func send(t *testing.T, conn net.Conn, packet []byte) {
 		t.Fatal(err)
 	}
 }
-func receive(t *testing.T, conn net.Conn) []byte {
+func receive(t *testing.T, conn net.Conn) (resultBytes []byte) {
 	t.Helper()
 
 	header := make([]byte, 4)

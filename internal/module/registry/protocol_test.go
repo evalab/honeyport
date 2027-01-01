@@ -18,7 +18,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func serve(t *testing.T, name string) (net.Conn, <-chan event.Event) {
+func serve(t *testing.T, name string) (clientConn net.Conn, eventStream <-chan event.Event) {
 	t.Helper()
 
 	handler, err := registry.All()[name](config.Listener{})
@@ -41,7 +41,7 @@ func serve(t *testing.T, name string) (net.Conn, <-chan event.Event) {
 	events := make(chan event.Event, 16)
 	session := &module.Session{
 		Name: name,
-		Emit: func(e event.Event) error {
+		Emit: func(e event.Event) (err error) {
 			events <- e
 
 			return nil
@@ -121,7 +121,7 @@ func TestSSHClientAuth(t *testing.T) {
 	go func() {
 		defer close(events)
 
-		_ = handler.ServeConn(context.Background(), server, &module.Session{Emit: func(e event.Event) error {
+		_ = handler.ServeConn(context.Background(), server, &module.Session{Emit: func(e event.Event) (err error) {
 			events <- e
 
 			return nil
@@ -131,10 +131,12 @@ func TestSSHClientAuth(t *testing.T) {
 	clientConfig := &ssh.ClientConfig{
 		User:            "demo",
 		Auth:            []ssh.AuthMethod{ssh.Password("secret")},
-		HostKeyCallback: func(_ string, _ net.Addr, _ ssh.PublicKey) error { return nil },
+		HostKeyCallback: func(_ string, _ net.Addr, _ ssh.PublicKey) (err error) { return nil },
 	}
 
-	sshConn, _, _, err := ssh.NewClientConn(client, "honeyport.invalid:22", clientConfig)
+	var sshConn ssh.Conn
+
+	sshConn, _, _, err = ssh.NewClientConn(client, "honeyport.invalid:22", clientConfig)
 	if err == nil {
 		_ = sshConn.Close()
 
@@ -152,7 +154,7 @@ type bufferedConn struct {
 	once   sync.Once
 }
 
-func newBufferedConn(conn net.Conn) *bufferedConn {
+func newBufferedConn(conn net.Conn) (resultBufferedConn *bufferedConn) {
 	wrapped := &bufferedConn{Conn: conn, writes: make(chan []byte, 16), done: make(chan struct{})}
 
 	go func() {
@@ -169,7 +171,7 @@ func newBufferedConn(conn net.Conn) *bufferedConn {
 	return wrapped
 }
 
-func (conn *bufferedConn) Write(data []byte) (int, error) {
+func (conn *bufferedConn) Write(data []byte) (resultCount int, err error) {
 	select {
 	case conn.writes <- append([]byte(nil), data...):
 		return len(data), nil
@@ -178,7 +180,7 @@ func (conn *bufferedConn) Write(data []byte) (int, error) {
 	}
 }
 
-func (conn *bufferedConn) Close() error {
+func (conn *bufferedConn) Close() (err error) {
 	conn.once.Do(func() { close(conn.done) })
 
 	return conn.Conn.Close()
@@ -234,7 +236,7 @@ func TestHTTPScenarios(t *testing.T) {
 	}
 
 	go func() {
-		_ = tcpHandler.ServeConn(context.Background(), server, &module.Session{Emit: func(event.Event) error { return nil }})
+		_ = tcpHandler.ServeConn(context.Background(), server, &module.Session{Emit: func(event.Event) (err error) { return nil }})
 	}()
 
 	_, err = io.WriteString(client, "POST /wp-login.php HTTP/1.1\r\nHost: example.org\r\nContent-Length: 0\r\n\r\n")
@@ -242,7 +244,9 @@ func TestHTTPScenarios(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	line, err := bufio.NewReader(client).ReadString('\n')
+	var line string
+
+	line, err = bufio.NewReader(client).ReadString('\n')
 	if err != nil || !strings.Contains(line, "404") {
 		t.Fatalf("disabled scenario returned %q: %v", line, err)
 	}

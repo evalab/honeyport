@@ -15,12 +15,12 @@ import (
 	"github.com/evalab/honeyport/internal/module"
 )
 
-func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) error {
+func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) (err error) {
 	reader := bufio.NewReader(io.LimitReader(conn, maxRequestInput))
 	for {
-		parts, err := readRedisArray(reader)
-		if err != nil {
-			return err
+		parts, localErr := readRedisArray(reader)
+		if localErr != nil {
+			return localErr
 		}
 
 		response := "-NOAUTH Authentication required.\r\n"
@@ -34,17 +34,17 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 			response = "-WRONGPASS invalid username-password pair\r\n"
 		}
 
-		_, err = io.WriteString(conn, response)
-		if err != nil {
-			return err
+		_, localErr = io.WriteString(conn, response)
+		if localErr != nil {
+			return localErr
 		}
 	}
 }
 
-func readRedisArray(reader *bufio.Reader) ([]string, error) {
-	line, err := reader.ReadString('\n')
-	if err != nil {
-		return nil, err
+func readRedisArray(reader *bufio.Reader) (resultItems []string, err error) {
+	line, localErr := reader.ReadString('\n')
+	if localErr != nil {
+		return nil, localErr
 	}
 
 	if !strings.HasPrefix(line, "*") {
@@ -53,9 +53,9 @@ func readRedisArray(reader *bufio.Reader) ([]string, error) {
 
 	var count int
 
-	_, err = fmt.Sscanf(line, "*%d", &count)
-	if err != nil {
-		return nil, err
+	_, localErr = fmt.Sscanf(line, "*%d", &count)
+	if localErr != nil {
+		return nil, localErr
 	}
 
 	if count < 1 || count > maxRedisParts {
@@ -64,9 +64,9 @@ func readRedisArray(reader *bufio.Reader) ([]string, error) {
 
 	parts := make([]string, count)
 	for index := range parts {
-		part, err := readRedisPart(reader)
-		if err != nil {
-			return nil, err
+		part, localErr := readRedisPart(reader)
+		if localErr != nil {
+			return nil, localErr
 		}
 
 		parts[index] = part
@@ -75,17 +75,17 @@ func readRedisArray(reader *bufio.Reader) ([]string, error) {
 	return parts, nil
 }
 
-func readRedisPart(reader *bufio.Reader) (string, error) {
-	header, err := reader.ReadString('\n')
-	if err != nil {
-		return "", err
+func readRedisPart(reader *bufio.Reader) (resultText string, err error) {
+	header, localErr := reader.ReadString('\n')
+	if localErr != nil {
+		return "", localErr
 	}
 
 	var size int
 
-	_, err = fmt.Sscanf(header, "$%d", &size)
-	if err != nil {
-		return "", err
+	_, localErr = fmt.Sscanf(header, "$%d", &size)
+	if localErr != nil {
+		return "", localErr
 	}
 
 	if size < 0 || size > maxRedisPartSize {
@@ -94,9 +94,9 @@ func readRedisPart(reader *bufio.Reader) (string, error) {
 
 	packet := make([]byte, size+redisLineEndingSize)
 
-	_, err = io.ReadFull(reader, packet)
-	if err != nil {
-		return "", err
+	_, localErr = io.ReadFull(reader, packet)
+	if localErr != nil {
+		return "", localErr
 	}
 
 	if string(packet[size:]) != "\r\n" {
@@ -117,5 +117,5 @@ var errInvalidRedisPacket = errors.New("invalid Redis packet")
 
 type Handler struct{}
 
-func New(_ config.Listener) (any, error) { return Handler{}, nil }
-func Registry() map[string]core.Factory  { return map[string]core.Factory{"redis": New} }
+func New(_ config.Listener) (resultValue any, err error) { return Handler{}, nil }
+func Registry() (resultMap map[string]core.Factory)      { return map[string]core.Factory{"redis": New} }
