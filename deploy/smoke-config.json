@@ -1,0 +1,20 @@
+{
+  "listen_ip": "127.0.0.1",
+  "events": {"file": "", "queue_size": 1024},
+  "listeners": [
+    {"module": "http", "port": 18080, "scenarios": ["wordpress", "api"]},
+    {"module": "ssh", "port": 12222},
+    {"module": "ftp", "port": 12121},
+    {"module": "smtp", "port": 12525},
+    {"module": "imap", "port": 11143},
+    {"module": "redis", "port": 16379},
+    {"module": "mysql", "port": 13306},
+    {"module": "postgres", "port": 15432},
+    {"module": "mongo", "port": 27017},
+    {"module": "docker", "port": 12375},
+    {"module": "vnc", "port": 15900},
+    {"module": "rdp", "port": 13389},
+    {"module": "rdp", "port": 13389, "transport": "udp"},
+    {"module": "smb", "port": 14445}
+  ]
+}

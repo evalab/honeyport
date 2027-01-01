@@ -42,4 +42,26 @@ golangci-lint run ./...
 
 Контейнерный тест требует работающего Docker или совместимого движка. Сборка образа: `docker build -f Containerfile -t honeyport:local .`.
 
-Локальный Linux контейнер проверен с `curl` (WordPress), `ssh`, `curl` в режиме FTP, Python `smtplib` и `imaplib`, `psql` и `docker version`. Все попытки входа получили отказ; Docker CLI прочитал вымышленную версию API. Проверено переоткрытие журнала после SIGHUP. Для MySQL, Redis, VNC, MongoDB, SMB и RDP есть тесты обмена, но обычные клиенты для них пока не запускались. Unit systemd нужно проверить на Linux хосте с отдельным IP.
+Полный набор тестов можно запустить внутри Linux-контейнера из корня проекта:
+
+```sh
+docker run --rm --mount type=bind,src="$PWD",dst=/src,readonly \
+  -w /src golang:1.27 go test -race ./...
+```
+
+Для проверки собранного бинарного файла используйте отдельную конфигурацию с непривилегированными портами. Контейнеры разделяют сеть, поэтому порты не публикуются на хосте:
+
+```sh
+docker build -f Containerfile -t honeyport:local .
+docker run -d --rm --name honeyport-smoke \
+  --mount type=bind,src="$PWD/deploy/smoke-config.json",dst=/config.json,readonly \
+  honeyport:local -config /config.json
+docker run --rm --network container:honeyport-smoke \
+  --mount type=bind,src="$PWD/deploy/smoke-config.json",dst=/config.json,readonly \
+  --mount type=bind,src="$PWD/deploy/smoke.py",dst=/smoke.py,readonly \
+  python:3.13-alpine python /smoke.py
+docker logs honeyport-smoke
+docker stop honeyport-smoke
+```
+
+Сценарий проверяет подключение ко всем 13 TCP-модулям, начальное согласование RDP по UDP, отказ во входе FTP, SMTP, IMAP, Redis, WordPress/API и VNC, а также отказ на защищённое действие Docker API. Тесты Go дополнительно проверяют обмен и отказ во входе SSH, MySQL, PostgreSQL, MongoDB, SMB и RDP. Для MySQL, Redis, VNC, MongoDB, SMB и RDP совместимость с обычными клиентами пока не подтверждена. Ранее локальный Linux-контейнер также проверялся с `curl`, `ssh`, Python `smtplib` и `imaplib`, `psql` и `docker version`; проверено переоткрытие журнала после SIGHUP. Unit systemd нужно проверить на Linux-хосте с отдельным IP.

@@ -9,6 +9,8 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/evalab/honeyport/internal/cleanup"
 )
 
 const (
@@ -64,8 +66,9 @@ func Load(path string) (cfg Config, err error) {
 	if err != nil {
 		return cfg, err
 	}
+
 	defer func() {
-		err = errors.Join(err, file.Close())
+		err = cleanup.CloseAll(err, file.Close)
 	}()
 
 	decoder := json.NewDecoder(file)

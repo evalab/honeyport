@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/evalab/honeyport/internal/cleanup"
 	"github.com/evalab/honeyport/internal/config"
 	"github.com/evalab/honeyport/internal/event"
 	"github.com/evalab/honeyport/internal/module"
@@ -48,9 +49,7 @@ func (s *Server) Run(ctx context.Context) (err error) {
 	)
 
 	defer func() {
-		for _, closeFn := range closers {
-			err = errors.Join(err, closeFn())
-		}
+		err = cleanup.CloseAll(err, closers...)
 
 		s.wg.Wait()
 	}()

@@ -3,13 +3,13 @@ package web
 import (
 	"bufio"
 	"context"
-	"errors"
 	"io"
 	"net"
 	"net/http"
 	"slices"
 	"strings"
 
+	"github.com/evalab/honeyport/internal/cleanup"
 	"github.com/evalab/honeyport/internal/config"
 	"github.com/evalab/honeyport/internal/core"
 
@@ -24,7 +24,7 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 		return err
 	}
 	defer func() {
-		err = errors.Join(err, req.Body.Close())
+		err = cleanup.CloseAll(err, req.Body.Close)
 	}()
 
 	code, body := h.httpResponse(req, session)
