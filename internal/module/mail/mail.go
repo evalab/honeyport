@@ -1,4 +1,4 @@
-package standard
+package mail
 
 import (
 	"bufio"
@@ -8,7 +8,10 @@ import (
 	"net"
 	"strings"
 
-	"github.com/evalab/portdome/internal/module"
+	"github.com/evalab/honeyport/internal/config"
+	"github.com/evalab/honeyport/internal/core"
+
+	"github.com/evalab/honeyport/internal/module"
 )
 
 type mailSession struct {
@@ -21,7 +24,49 @@ func newMailSession(conn net.Conn) *mailSession {
 	return &mailSession{conn: conn, reader: bufio.NewReader(io.LimitReader(conn, maxLineInput))}
 }
 
-func (h *Handler) smtp(conn net.Conn, session *module.Session) error {
+const maxLineInput = 16384
+const imapCommandFields = 2
+
+type Handler struct {
+	name     string
+	startTLS *tls.Config
+}
+
+func Registry() map[string]core.Factory {
+	factories := make(map[string]core.Factory)
+	for _, name := range []string{"smtp", "imap"} {
+		factories[name] = func(listener config.Listener) (any, error) {
+			return New(name, listener)
+		}
+	}
+
+	return factories
+}
+
+func New(name string, listener config.Listener) (any, error) {
+	handler := Handler{name: name}
+
+	if listener.StartTLS != nil {
+		cert, err := tls.LoadX509KeyPair(listener.StartTLS.Cert, listener.StartTLS.Key)
+		if err != nil {
+			return nil, err
+		}
+
+		handler.startTLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
+	}
+
+	return handler, nil
+}
+
+func (h Handler) ServeConn(ctx context.Context, conn net.Conn, session *module.Session) error {
+	if h.name == "smtp" {
+		return h.smtp(ctx, conn, session)
+	}
+
+	return h.imap(ctx, conn, session)
+}
+
+func (h Handler) smtp(ctx context.Context, conn net.Conn, session *module.Session) error {
 	mail := newMailSession(conn)
 
 	err := mail.write("220 mail.example ESMTP\r\n")
@@ -35,14 +80,14 @@ func (h *Handler) smtp(conn net.Conn, session *module.Session) error {
 			return err
 		}
 
-		err = h.smtpCommand(mail, session, strings.ToUpper(strings.TrimSpace(line)))
+		err = h.smtpCommand(ctx, mail, session, strings.ToUpper(strings.TrimSpace(line)))
 		if err != nil {
 			return err
 		}
 	}
 }
 
-func (h *Handler) smtpCommand(mail *mailSession, session *module.Session, command string) error {
+func (h Handler) smtpCommand(ctx context.Context, mail *mailSession, session *module.Session, command string) error {
 	switch {
 	case strings.HasPrefix(command, "EHLO"):
 		reply := "250-mail.example\r\n250 AUTH PLAIN LOGIN\r\n"
@@ -57,7 +102,7 @@ func (h *Handler) smtpCommand(mail *mailSession, session *module.Session, comman
 			return err
 		}
 
-		return mail.upgrade(h.startTLS)
+		return mail.upgrade(ctx, h.startTLS)
 	case strings.HasPrefix(command, "AUTH "):
 		session.Event("auth_attempt", "denied", "")
 
@@ -67,7 +112,7 @@ func (h *Handler) smtpCommand(mail *mailSession, session *module.Session, comman
 	}
 }
 
-func (h *Handler) imap(conn net.Conn, session *module.Session) error {
+func (h Handler) imap(ctx context.Context, conn net.Conn, session *module.Session) error {
 	mail := newMailSession(conn)
 
 	err := mail.write("* OK IMAP4rev1 ready\r\n")
@@ -81,23 +126,23 @@ func (h *Handler) imap(conn net.Conn, session *module.Session) error {
 			return err
 		}
 
-		err = h.imapLine(mail, session, line)
+		err = h.imapLine(ctx, mail, session, line)
 		if err != nil {
 			return err
 		}
 	}
 }
 
-func (h *Handler) imapLine(mail *mailSession, session *module.Session, line string) error {
+func (h Handler) imapLine(ctx context.Context, mail *mailSession, session *module.Session, line string) error {
 	fields := strings.Fields(line)
 	if len(fields) < imapCommandFields {
 		return mail.write("* BAD invalid command\r\n")
 	}
 
-	return h.imapCommand(mail, session, fields[0], strings.ToUpper(fields[1]))
+	return h.imapCommand(ctx, mail, session, fields[0], strings.ToUpper(fields[1]))
 }
 
-func (h *Handler) imapCommand(mail *mailSession, session *module.Session, tag, command string) error {
+func (h Handler) imapCommand(ctx context.Context, mail *mailSession, session *module.Session, tag, command string) error {
 	switch command {
 	case "CAPABILITY":
 		capability := "* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\n"
@@ -116,7 +161,7 @@ func (h *Handler) imapCommand(mail *mailSession, session *module.Session, tag, c
 			return err
 		}
 
-		return mail.upgrade(h.startTLS)
+		return mail.upgrade(ctx, h.startTLS)
 	case "LOGIN", "AUTHENTICATE":
 		session.Event("auth_attempt", "denied", "")
 
@@ -132,10 +177,10 @@ func (mail *mailSession) write(reply string) error {
 	return err
 }
 
-func (mail *mailSession) upgrade(config *tls.Config) error {
+func (mail *mailSession) upgrade(ctx context.Context, config *tls.Config) error {
 	secure := tls.Server(mail.conn, config)
 
-	err := secure.HandshakeContext(context.Background())
+	err := secure.HandshakeContext(ctx)
 	if err != nil {
 		return err
 	}

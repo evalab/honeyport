@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/evalab/portdome/internal/config"
+	"github.com/evalab/honeyport/internal/config"
 )
 
 const keyFileMode = 0o600
@@ -26,7 +26,7 @@ func Create(directory string) (config.TLS, error) {
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		DNSNames: []string{"portdome.invalid"},
+		DNSNames: []string{"honeyport.invalid"},
 	}
 
 	certDER, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)

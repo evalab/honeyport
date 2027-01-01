@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/evalab/portdome/internal/config"
-	"github.com/evalab/portdome/internal/event"
-	"github.com/evalab/portdome/internal/module"
-	"github.com/evalab/portdome/internal/module/rdp"
-	"github.com/evalab/portdome/internal/testcert"
+	"github.com/evalab/honeyport/internal/config"
+	"github.com/evalab/honeyport/internal/event"
+	"github.com/evalab/honeyport/internal/module"
+	"github.com/evalab/honeyport/internal/module/rdp"
+	"github.com/evalab/honeyport/internal/testcert"
 )
 
 func TestCredSSPStart(t *testing.T) {
@@ -43,7 +43,7 @@ func TestCredSSPStart(t *testing.T) {
 	events := make(chan event.Event, 1)
 	go serveTestConn(handler, server, events)
 
-	exchangeCredSSP(t, client, certificate.Cert)
+	_ = exchangeCredSSP(t, client, certificate.Cert, []byte{0x30, 0x05, 0xa0, 0x03, 0x02, 0x01, 0x06})
 
 	select {
 	case e := <-events:
@@ -65,7 +65,7 @@ func serveTestConn(handler rdp.Handler, conn net.Conn, events chan<- event.Event
 	}})
 }
 
-func exchangeCredSSP(t *testing.T, conn net.Conn, certPath string) {
+func exchangeCredSSP(t *testing.T, conn net.Conn, certPath string, first []byte) *tls.Conn {
 	t.Helper()
 
 	request := []byte{3, 0, 0, 19, 14, 0xe0, 0, 0, 0, 0, 0, 1, 0, 8, 0, 2, 0, 0, 0}
@@ -95,15 +95,17 @@ func exchangeCredSSP(t *testing.T, conn net.Conn, certPath string) {
 
 	roots.AppendCertsFromPEM(certPEM)
 
-	secure := tls.Client(conn, &tls.Config{RootCAs: roots, ServerName: "portdome.invalid", MinVersion: tls.VersionTLS12})
+	secure := tls.Client(conn, &tls.Config{RootCAs: roots, ServerName: "honeyport.invalid", MinVersion: tls.VersionTLS12})
 
 	err = secure.HandshakeContext(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	_, err = secure.Write([]byte{0x30, 0x05, 0xa0, 0x03, 0x02, 0x01, 0x06})
+	_, err = secure.Write(first)
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	return secure
 }

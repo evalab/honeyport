@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/evalab/portdome/internal/config"
+	"github.com/evalab/honeyport/internal/config"
 )
 
 func TestLoad(t *testing.T) {

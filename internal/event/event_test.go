@@ -1,0 +1,72 @@
+package event_test
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/evalab/honeyport/internal/event"
+)
+
+func TestReopenAfterRotation(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "events.jsonl")
+
+	writer, err := event.New(path, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeEvent(t, writer, "before")
+
+	rotated := path + ".1"
+
+	err = os.Rename(path, rotated)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = writer.Reopen()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeEvent(t, writer, "after")
+
+	err = writer.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertOnlyEvent(t, rotated, "before", "after")
+	assertOnlyEvent(t, path, "after", "before")
+
+	if !errors.Is(writer.Write(event.Event{}), event.ErrClosed) {
+		t.Fatal("write after close must fail")
+	}
+}
+
+func writeEvent(t *testing.T, writer *event.Writer, name string) {
+	t.Helper()
+
+	err := writer.Write(event.Event{Event: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertOnlyEvent(t *testing.T, path, want, absent string) {
+	t.Helper()
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(content), `"event":"`+want+`"`) || strings.Contains(string(content), `"event":"`+absent+`"`) {
+		t.Fatalf("unexpected log at %s: %s", path, content)
+	}
+}

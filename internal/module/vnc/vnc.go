@@ -1,14 +1,18 @@
-package standard
+package vnc
 
 import (
+	"context"
 	"crypto/rand"
 	"io"
 	"net"
 
-	"github.com/evalab/portdome/internal/module"
+	"github.com/evalab/honeyport/internal/config"
+	"github.com/evalab/honeyport/internal/core"
+
+	"github.com/evalab/honeyport/internal/module"
 )
 
-func (h *Handler) vnc(conn net.Conn, session *module.Session) error {
+func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) error {
 	_, err := io.WriteString(conn, "RFB 003.008\n")
 	if err != nil {
 		return err
@@ -64,3 +68,13 @@ func vncPassword(conn net.Conn, session *module.Session, packet []byte) error {
 
 	return err
 }
+
+const (
+	vncChallengeSize = 16
+	vncPasswordType  = 2
+)
+
+type Handler struct{}
+
+func New(_ config.Listener) (any, error) { return Handler{}, nil }
+func Registry() map[string]core.Factory  { return map[string]core.Factory{"vnc": New} }

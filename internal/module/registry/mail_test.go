@@ -1,4 +1,4 @@
-package standard_test
+package registry_test
 
 import (
 	"bufio"
@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/evalab/portdome/internal/config"
-	"github.com/evalab/portdome/internal/event"
-	"github.com/evalab/portdome/internal/module"
-	"github.com/evalab/portdome/internal/module/standard"
-	"github.com/evalab/portdome/internal/testcert"
+	"github.com/evalab/honeyport/internal/config"
+	"github.com/evalab/honeyport/internal/event"
+	"github.com/evalab/honeyport/internal/module"
+	"github.com/evalab/honeyport/internal/module/registry"
+	"github.com/evalab/honeyport/internal/testcert"
 )
 
 func TestSMTPStartTLSAndAuth(t *testing.T) {
@@ -27,7 +27,7 @@ func TestSMTPStartTLSAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	value, err := standard.Registry()["smtp"](config.Listener{StartTLS: &certificate})
+	value, err := registry.All()["smtp"](config.Listener{StartTLS: &certificate})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func clientTLS(t *testing.T, conn net.Conn, path string) *tls.Conn {
 		t.Fatal("invalid test certificate")
 	}
 
-	secure := tls.Client(conn, &tls.Config{RootCAs: roots, ServerName: "portdome.invalid", MinVersion: tls.VersionTLS12})
+	secure := tls.Client(conn, &tls.Config{RootCAs: roots, ServerName: "honeyport.invalid", MinVersion: tls.VersionTLS12})
 
 	err = secure.HandshakeContext(context.Background())
 	if err != nil {

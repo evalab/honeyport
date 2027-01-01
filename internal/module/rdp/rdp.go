@@ -13,11 +13,12 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"sync"
 	"time"
 
-	"github.com/evalab/portdome/internal/config"
-	"github.com/evalab/portdome/internal/core"
-	"github.com/evalab/portdome/internal/module"
+	"github.com/evalab/honeyport/internal/config"
+	"github.com/evalab/honeyport/internal/core"
+	"github.com/evalab/honeyport/internal/module"
 )
 
 const (
@@ -39,11 +40,29 @@ const (
 
 var errPacket = errors.New("invalid RDP packet")
 
-type Handler struct{ tlsConfig *tls.Config }
+type Handler struct {
+	tlsConfig *tls.Config
+	udp       *udpSessions
+}
+
+type udpSessions struct {
+	mu     sync.Mutex
+	active map[string]udpSession
+}
+
+type udpSession struct {
+	sequence uint32
+	created  time.Time
+	id       string
+}
 
 func Registry() map[string]core.Factory { return map[string]core.Factory{"rdp": New} }
 
 func New(listener config.Listener) (any, error) {
+	if listener.Transport == "udp" {
+		return Handler{udp: &udpSessions{active: make(map[string]udpSession)}}, nil
+	}
+
 	var certificate tls.Certificate
 
 	if listener.StartTLS != nil {
@@ -89,7 +108,7 @@ func (h Handler) ServeConn(ctx context.Context, conn net.Conn, session *module.S
 		return err
 	}
 
-	return readCredSSP(secure, session)
+	return serveCredSSP(secure, session)
 }
 
 func readRequest(conn net.Conn) ([]byte, error) {
@@ -130,16 +149,16 @@ func supportsHybrid(request []byte) bool {
 	return false
 }
 
-func readCredSSP(conn net.Conn, session *module.Session) error {
+func readTSRequest(conn net.Conn) ([]byte, error) {
 	header := make([]byte, derHeaderSize, maxTokenSize+derHeaderSize+derHeaderSize)
 
 	_, err := io.ReadFull(conn, header)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if header[0] != derSequenceTag {
-		return errPacket
+		return nil, errPacket
 	}
 
 	length := int(header[1])
@@ -148,33 +167,31 @@ func readCredSSP(conn net.Conn, session *module.Session) error {
 
 		length, encoded, err = readDERLength(conn, int(header[1]&derLengthMask))
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		header = append(header, encoded...)
 	}
 
 	if length < 1 || length > maxTokenSize {
-		return errPacket
+		return nil, errPacket
 	}
 
 	body := make([]byte, length)
 
 	_, err = io.ReadFull(conn, body)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	var token asn1.RawValue
 
 	_, err = asn1.Unmarshal(append(header, body...), &token)
 	if err != nil || token.Tag != asn1.TagSequence {
-		return errPacket
+		return nil, errPacket
 	}
 
-	session.Event("auth_attempt", "denied", "CredSSP token")
-
-	return nil
+	return token.Bytes, nil
 }
 
 func readDERLength(conn net.Conn, count int) (int, []byte, error) {
@@ -212,7 +229,7 @@ func selfSignedCertificate() (tls.Certificate, error) {
 	template := &x509.Certificate{
 		SerialNumber: serial, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(certLifetime),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		DNSNames: []string{"portdome.invalid"},
+		DNSNames: []string{"honeyport.invalid"},
 	}
 
 	encoded, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)

@@ -2,11 +2,21 @@ package event
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 )
+
+const logFileMode = 0o600
+const reportInterval = 30 * time.Second
+
+var ErrQueueFull = errors.New("event queue full")
+var ErrInvalidQueueSize = errors.New("invalid event queue size")
+var ErrClosed = errors.New("event writer closed")
 
 type Event struct {
 	Time       time.Time `json:"time"`
@@ -20,51 +30,183 @@ type Event struct {
 	Detail     string    `json:"detail,omitempty"`
 }
 
-type Writer struct {
-	mu   sync.Mutex
-	enc  []*json.Encoder
-	file *os.File
+type item struct {
+	event  Event
+	reopen *os.File
+	result chan error
 }
 
-const logFileMode = 0o600
+type writeFailure struct{ err error }
 
-func New(file string) (*Writer, error) {
-	writer := &Writer{enc: []*json.Encoder{json.NewEncoder(os.Stdout)}}
+type Writer struct {
+	path       string
+	stdout     *json.Encoder
+	file       *os.File
+	fileOutput *json.Encoder
+	queue      chan item
+	done       chan struct{}
+	enqueueMu  sync.Mutex
+	closed     bool
+	dropped    atomic.Uint64
+	pending    atomic.Uint64
+	writeErr   atomic.Pointer[writeFailure]
+}
 
-	if file != "" {
-		fileHandle, err := os.OpenFile(file, os.O_CREATE|os.O_APPEND|os.O_WRONLY, logFileMode)
+func New(path string, queueSize int) (*Writer, error) {
+	if queueSize < 1 {
+		return nil, ErrInvalidQueueSize
+	}
+
+	writer := &Writer{
+		path: path, stdout: json.NewEncoder(os.Stdout), queue: make(chan item, queueSize), done: make(chan struct{}),
+	}
+
+	if path != "" {
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, logFileMode)
 		if err != nil {
 			return nil, err
 		}
 
-		writer.file = fileHandle
-		writer.enc = append(writer.enc, json.NewEncoder(fileHandle))
+		writer.file = file
+		writer.fileOutput = json.NewEncoder(file)
 	}
+
+	go writer.run()
 
 	return writer, nil
 }
 
-func (w *Writer) Write(e Event) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
+func (writer *Writer) Write(entry Event) error {
+	entry.Time = time.Now().UTC()
 
-	e.Time = time.Now().UTC()
-	for _, enc := range w.enc {
-		err := enc.Encode(e)
-		if err != nil {
-			return err
-		}
+	writer.enqueueMu.Lock()
+	defer writer.enqueueMu.Unlock()
+
+	if writer.closed {
+		return ErrClosed
+	}
+
+	select {
+	case writer.queue <- item{event: entry}:
+		return nil
+	default:
+		writer.dropped.Add(1)
+		writer.pending.Add(1)
+
+		return ErrQueueFull
+	}
+}
+
+func (writer *Writer) Dropped() uint64 { return writer.dropped.Load() }
+
+func (writer *Writer) LastError() error {
+	value := writer.writeErr.Load()
+	if value == nil {
+		return nil
+	}
+
+	return value.err
+}
+
+func (writer *Writer) Reopen() error {
+	if writer.path == "" {
+		return nil
+	}
+
+	writer.enqueueMu.Lock()
+	defer writer.enqueueMu.Unlock()
+
+	if writer.closed {
+		return ErrClosed
+	}
+
+	file, err := os.OpenFile(writer.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, logFileMode)
+	if err != nil {
+		return err
+	}
+
+	result := make(chan error, 1)
+	writer.queue <- item{reopen: file, result: result}
+
+	return <-result
+}
+
+func (writer *Writer) Close() error {
+	writer.enqueueMu.Lock()
+	if writer.closed {
+		writer.enqueueMu.Unlock()
+
+		return ErrClosed
+	}
+
+	writer.closed = true
+	close(writer.queue)
+	writer.enqueueMu.Unlock()
+
+	<-writer.done
+	writer.reportDropped()
+
+	if writer.file != nil {
+		return writer.file.Close()
 	}
 
 	return nil
 }
 
-func (w *Writer) Close() error {
-	if w.file != nil {
-		return w.file.Close()
+func (writer *Writer) run() {
+	defer close(writer.done)
+
+	ticker := time.NewTicker(reportInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case entry, ok := <-writer.queue:
+			if !ok {
+				return
+			}
+
+			if entry.reopen != nil {
+				previous := writer.file
+				writer.file = entry.reopen
+
+				writer.fileOutput = json.NewEncoder(entry.reopen)
+				entry.result <- previous.Close()
+
+				continue
+			}
+
+			writer.encode(entry.event)
+		case <-ticker.C:
+			writer.reportDropped()
+		}
+	}
+}
+
+func (writer *Writer) encode(entry Event) {
+	err := writer.stdout.Encode(entry)
+	if err != nil {
+		writer.recordError(err)
 	}
 
-	return nil
+	if writer.fileOutput != nil {
+		err := writer.fileOutput.Encode(entry)
+		if err != nil {
+			writer.recordError(err)
+		}
+	}
+}
+
+func (writer *Writer) recordError(err error) {
+	writer.writeErr.Store(&writeFailure{err: err})
+	fmt.Fprintln(os.Stderr, "event write failed:", err)
+}
+
+func (writer *Writer) reportDropped() {
+	count := writer.pending.Swap(0)
+	if count > 0 {
+		fmt.Fprintln(os.Stderr, "event queue dropped:", count)
+	}
 }
 
 var _ io.Closer = (*Writer)(nil)

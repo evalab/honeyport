@@ -9,9 +9,9 @@ import (
 	"net"
 	"time"
 
-	"github.com/evalab/portdome/internal/config"
-	"github.com/evalab/portdome/internal/core"
-	"github.com/evalab/portdome/internal/module"
+	"github.com/evalab/honeyport/internal/config"
+	"github.com/evalab/honeyport/internal/core"
+	"github.com/evalab/honeyport/internal/module"
 )
 
 const (

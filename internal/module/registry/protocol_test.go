@@ -1,4 +1,4 @@
-package standard_test
+package registry_test
 
 import (
 	"bufio"
@@ -11,17 +11,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/evalab/portdome/internal/config"
-	"github.com/evalab/portdome/internal/event"
-	"github.com/evalab/portdome/internal/module"
-	"github.com/evalab/portdome/internal/module/standard"
+	"github.com/evalab/honeyport/internal/config"
+	"github.com/evalab/honeyport/internal/event"
+	"github.com/evalab/honeyport/internal/module"
+	"github.com/evalab/honeyport/internal/module/registry"
 	"golang.org/x/crypto/ssh"
 )
 
 func serve(t *testing.T, name string) (net.Conn, <-chan event.Event) {
 	t.Helper()
 
-	handler, err := standard.Registry()[name](config.Listener{})
+	handler, err := registry.All()[name](config.Listener{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestFTPLogin(t *testing.T) {
 func TestSSHClientAuth(t *testing.T) {
 	t.Parallel()
 
-	value, err := standard.Registry()["ssh"](config.Listener{})
+	value, err := registry.All()["ssh"](config.Listener{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestSSHClientAuth(t *testing.T) {
 		HostKeyCallback: func(_ string, _ net.Addr, _ ssh.PublicKey) error { return nil },
 	}
 
-	sshConn, _, _, err := ssh.NewClientConn(client, "portdome.invalid:22", clientConfig)
+	sshConn, _, _, err := ssh.NewClientConn(client, "honeyport.invalid:22", clientConfig)
 	if err == nil {
 		_ = sshConn.Close()
 
@@ -217,7 +217,7 @@ func TestHTTPLogin(t *testing.T) {
 func TestHTTPScenarios(t *testing.T) {
 	t.Parallel()
 
-	handler, err := standard.Registry()["http"](config.Listener{Scenarios: []string{"api"}})
+	handler, err := registry.All()["http"](config.Listener{Scenarios: []string{"api"}})
 	if err != nil {
 		t.Fatal(err)
 	}

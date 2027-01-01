@@ -1,4 +1,4 @@
-module github.com/evalab/portdome
+module github.com/evalab/honeyport
 
 go 1.27
 

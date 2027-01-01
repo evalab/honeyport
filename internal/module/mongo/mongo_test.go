@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/evalab/portdome/internal/event"
-	"github.com/evalab/portdome/internal/module"
-	"github.com/evalab/portdome/internal/module/mongo"
+	"github.com/evalab/honeyport/internal/event"
+	"github.com/evalab/honeyport/internal/module"
+	"github.com/evalab/honeyport/internal/module/mongo"
 )
 
 func TestHelloAndAuthentication(t *testing.T) {

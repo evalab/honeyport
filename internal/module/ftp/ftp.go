@@ -1,15 +1,19 @@
-package standard
+package ftp
 
 import (
 	"bufio"
+	"context"
 	"io"
 	"net"
 	"strings"
 
-	"github.com/evalab/portdome/internal/module"
+	"github.com/evalab/honeyport/internal/config"
+	"github.com/evalab/honeyport/internal/core"
+
+	"github.com/evalab/honeyport/internal/module"
 )
 
-func (h *Handler) ftp(conn net.Conn, session *module.Session) error {
+func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) error {
 	return h.lines(conn, "220 FTP ready\r\n", func(line string) string {
 		fields := strings.Fields(line)
 		if len(fields) == 0 {
@@ -33,7 +37,7 @@ func (h *Handler) ftp(conn net.Conn, session *module.Session) error {
 	})
 }
 
-func (h *Handler) lines(conn net.Conn, banner string, respond func(string) string) error {
+func (h Handler) lines(conn net.Conn, banner string, respond func(string) string) error {
 	_, err := io.WriteString(conn, banner)
 	if err != nil {
 		return err
@@ -57,3 +61,10 @@ func (h *Handler) lines(conn net.Conn, banner string, respond func(string) strin
 		}
 	}
 }
+
+const maxLineInput = 16384
+
+type Handler struct{}
+
+func New(_ config.Listener) (any, error) { return Handler{}, nil }
+func Registry() map[string]core.Factory  { return map[string]core.Factory{"ftp": New} }

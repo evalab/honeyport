@@ -1,16 +1,21 @@
-package standard
+package redis
 
 import (
 	"bufio"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"strings"
 
-	"github.com/evalab/portdome/internal/module"
+	"github.com/evalab/honeyport/internal/config"
+	"github.com/evalab/honeyport/internal/core"
+
+	"github.com/evalab/honeyport/internal/module"
 )
 
-func (h *Handler) redis(conn net.Conn, session *module.Session) error {
+func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) error {
 	reader := bufio.NewReader(io.LimitReader(conn, maxRequestInput))
 	for {
 		parts, err := readRedisArray(reader)
@@ -100,3 +105,17 @@ func readRedisPart(reader *bufio.Reader) (string, error) {
 
 	return string(packet[:size]), nil
 }
+
+const (
+	maxRequestInput     = 65536
+	redisLineEndingSize = 2
+	maxRedisParts       = 32
+	maxRedisPartSize    = 4096
+)
+
+var errInvalidRedisPacket = errors.New("invalid Redis packet")
+
+type Handler struct{}
+
+func New(_ config.Listener) (any, error) { return Handler{}, nil }
+func Registry() map[string]core.Factory  { return map[string]core.Factory{"redis": New} }

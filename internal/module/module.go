@@ -2,12 +2,13 @@ package module
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"strconv"
 
-	"github.com/evalab/portdome/internal/event"
+	"github.com/evalab/honeyport/internal/event"
 )
 
 type Session struct {
@@ -34,7 +35,7 @@ func (s *Session) Event(kind, outcome, detail string) {
 		Outcome:    outcome,
 		Detail:     detail,
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, event.ErrQueueFull) {
 		fmt.Fprintln(os.Stderr, "event write failed:", err)
 	}
 }

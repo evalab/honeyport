@@ -6,7 +6,8 @@
     "session_timeout": "2m"
   },
   "events": {
-    "file": "events.jsonl"
+    "file": "events.jsonl",
+    "queue_size": 1024
   },
   "listeners": [
     {"module": "http", "port": 8080, "scenarios": ["wordpress", "api"]},
@@ -21,6 +22,7 @@
     {"module": "docker", "port": 2375},
     {"module": "vnc", "port": 5900},
     {"module": "rdp", "port": 3389},
+    {"module": "rdp", "port": 3389, "transport": "udp"},
     {"module": "smb", "port": 445}
   ]
 }

@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	defaultEventQueue     = 1024
 	defaultConnections    = 500
 	defaultPerSource      = 20
 	defaultSessionTimeout = 2 * time.Minute
@@ -32,7 +33,8 @@ var (
 type Config struct {
 	ListenIP string `json:"listen_ip"`
 	Events   struct {
-		File string `json:"file"`
+		File      string `json:"file"`
+		QueueSize int    `json:"queue_size"`
 	} `json:"events"`
 	Limits struct {
 		Connections    int           `json:"connections"`
@@ -143,6 +145,10 @@ func (cfg *Config) parseTimeout() error {
 }
 
 func (cfg *Config) defaults() {
+	if cfg.Events.QueueSize <= 0 {
+		cfg.Events.QueueSize = defaultEventQueue
+	}
+
 	if cfg.Limits.Connections <= 0 {
 		cfg.Limits.Connections = defaultConnections
 	}
