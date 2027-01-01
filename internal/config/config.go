@@ -1,0 +1,192 @@
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"strconv"
+	"time"
+)
+
+const (
+	defaultConnections    = 500
+	defaultPerSource      = 20
+	defaultSessionTimeout = 2 * time.Minute
+)
+
+var (
+	ErrMultipleValues    = errors.New("multiple JSON values in configuration")
+	ErrInvalidIP         = errors.New("listen_ip must be an IP address")
+	ErrNoListeners       = errors.New("no listeners")
+	ErrInvalidTimeout    = errors.New("invalid session_timeout")
+	ErrInvalidListener   = errors.New("invalid listener")
+	ErrInvalidTransport  = errors.New("invalid transport")
+	ErrInvalidTLS        = errors.New("invalid TLS listener")
+	ErrDuplicateListener = errors.New("duplicate listener")
+)
+
+type Config struct {
+	ListenIP string `json:"listen_ip"`
+	Events   struct {
+		File string `json:"file"`
+	} `json:"events"`
+	Limits struct {
+		Connections    int           `json:"connections"`
+		PerSource      int           `json:"per_source"`
+		SessionTimeout time.Duration `json:"-"`
+		RawTimeout     string        `json:"session_timeout"`
+	} `json:"limits"`
+	Listeners []Listener `json:"listeners"`
+}
+
+type Listener struct {
+	Module    string   `json:"module"`
+	Port      int      `json:"port"`
+	Transport string   `json:"transport"`
+	TLS       *TLS     `json:"tls"`
+	Scenarios []string `json:"scenarios"`
+}
+
+type TLS struct {
+	Cert string `json:"cert"`
+	Key  string `json:"key"`
+}
+
+func Load(path string) (Config, error) {
+	var cfg Config
+
+	file, err := os.Open(path)
+	if err != nil {
+		return cfg, err
+	}
+	defer file.Close()
+
+	decoder := json.NewDecoder(file)
+	decoder.DisallowUnknownFields()
+
+	err = decoder.Decode(&cfg)
+	if err != nil {
+		return cfg, err
+	}
+
+	var extra any
+
+	err = decoder.Decode(&extra)
+	if err == nil {
+		return cfg, ErrMultipleValues
+	}
+
+	if !errors.Is(err, io.EOF) {
+		return cfg, err
+	}
+
+	err = cfg.validate()
+	if err != nil {
+		return cfg, err
+	}
+
+	return cfg, nil
+}
+
+func (cfg *Config) validate() error {
+	if net.ParseIP(cfg.ListenIP) == nil {
+		return ErrInvalidIP
+	}
+
+	if len(cfg.Listeners) == 0 {
+		return ErrNoListeners
+	}
+
+	cfg.defaults()
+
+	err := cfg.parseTimeout()
+	if err != nil {
+		return err
+	}
+
+	seen := make(map[string]bool, len(cfg.Listeners))
+	for index := range cfg.Listeners {
+		listener := &cfg.Listeners[index]
+
+		err = listener.validate(index)
+		if err != nil {
+			return err
+		}
+
+		err = uniqueListener(listener, seen)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (cfg *Config) parseTimeout() error {
+	if cfg.Limits.RawTimeout == "" {
+		return nil
+	}
+
+	var err error
+
+	cfg.Limits.SessionTimeout, err = time.ParseDuration(cfg.Limits.RawTimeout)
+	if err != nil || cfg.Limits.SessionTimeout <= 0 {
+		return ErrInvalidTimeout
+	}
+
+	return nil
+}
+
+func (cfg *Config) defaults() {
+	if cfg.Limits.Connections <= 0 {
+		cfg.Limits.Connections = defaultConnections
+	}
+
+	if cfg.Limits.PerSource <= 0 {
+		cfg.Limits.PerSource = defaultPerSource
+	}
+
+	cfg.Limits.SessionTimeout = defaultSessionTimeout
+}
+
+func (listener *Listener) validate(index int) error {
+	if listener.Port < 1 || listener.Port > 65535 || listener.Module == "" {
+		return fmt.Errorf("%w %d", ErrInvalidListener, index)
+	}
+
+	if listener.Transport == "" {
+		listener.Transport = "tcp"
+	}
+
+	if listener.Transport != "tcp" && listener.Transport != "udp" {
+		return fmt.Errorf("%w %s", ErrInvalidTransport, listener.Transport)
+	}
+
+	if !listener.validTLS() {
+		return fmt.Errorf("%w %d", ErrInvalidTLS, index)
+	}
+
+	return nil
+}
+
+func uniqueListener(listener *Listener, seen map[string]bool) error {
+	key := listener.Transport + ":" + strconv.Itoa(listener.Port)
+	if seen[key] {
+		return fmt.Errorf("%w %s", ErrDuplicateListener, key)
+	}
+
+	seen[key] = true
+
+	return nil
+}
+
+func (listener *Listener) validTLS() bool {
+	if listener.TLS == nil {
+		return true
+	}
+
+	return listener.Transport == "tcp" && listener.TLS.Cert != "" && listener.TLS.Key != ""
+}

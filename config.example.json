@@ -1,0 +1,26 @@
+{
+  "listen_ip": "127.0.0.1",
+  "limits": {
+    "connections": 500,
+    "per_source": 20,
+    "session_timeout": "2m"
+  },
+  "events": {
+    "file": "events.jsonl"
+  },
+  "listeners": [
+    {"module": "http", "port": 8080, "scenarios": ["wordpress", "api"]},
+    {"module": "ssh", "port": 2222},
+    {"module": "ftp", "port": 2121},
+    {"module": "smtp", "port": 2525},
+    {"module": "imap", "port": 1143},
+    {"module": "redis", "port": 6379},
+    {"module": "mysql", "port": 3306},
+    {"module": "postgres", "port": 5432},
+    {"module": "mongo", "port": 27017},
+    {"module": "docker", "port": 2375},
+    {"module": "vnc", "port": 5900},
+    {"module": "rdp", "port": 3389},
+    {"module": "smb", "port": 445}
+  ]
+}

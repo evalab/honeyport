@@ -1,0 +1,58 @@
+package module
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"strconv"
+
+	"github.com/evalab/portdome/internal/event"
+)
+
+type Session struct {
+	ID, Name, Listener string
+	SourceIP           string
+	SourcePort         int
+	Emit               func(event.Event) error
+}
+
+const maxDetailLength = 256
+
+func (s *Session) Event(kind, outcome, detail string) {
+	if len(detail) > maxDetailLength {
+		detail = detail[:maxDetailLength]
+	}
+
+	err := s.Emit(event.Event{
+		SessionID:  s.ID,
+		Module:     s.Name,
+		Event:      kind,
+		SourceIP:   s.SourceIP,
+		SourcePort: s.SourcePort,
+		Listener:   s.Listener,
+		Outcome:    outcome,
+		Detail:     detail,
+	})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "event write failed:", err)
+	}
+}
+
+func Source(a net.Addr) (string, int) {
+	host, port, err := net.SplitHostPort(a.String())
+	if err != nil {
+		return a.String(), 0
+	}
+
+	n, _ := strconv.Atoi(port)
+
+	return host, n
+}
+
+type TCP interface {
+	ServeConn(ctx context.Context, conn net.Conn, session *Session) error
+}
+type UDP interface {
+	ServePacket(ctx context.Context, packet []byte, addr net.Addr, session *Session) []byte
+}
