@@ -52,19 +52,21 @@ type Writer struct {
 	writeErr   atomic.Pointer[writeFailure]
 }
 
-func New(path string, queueSize int) (resultWriter *Writer, err error) {
+func New(path string, queueSize int) (writer *Writer, err error) {
 	if queueSize < 1 {
 		return nil, ErrInvalidQueueSize
 	}
 
-	writer := &Writer{
+	writer = &Writer{
 		path: path, stdout: json.NewEncoder(os.Stdout), queue: make(chan item, queueSize), done: make(chan struct{}),
 	}
 
 	if path != "" {
-		file, localErr := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, logFileMode)
-		if localErr != nil {
-			return nil, localErr
+		var file *os.File
+
+		file, err = os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, logFileMode)
+		if err != nil {
+			return nil, err
 		}
 
 		writer.file = file
@@ -120,9 +122,9 @@ func (writer *Writer) Reopen() (err error) {
 		return ErrClosed
 	}
 
-	file, localErr := os.OpenFile(writer.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, logFileMode)
-	if localErr != nil {
-		return localErr
+	file, err := os.OpenFile(writer.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, logFileMode)
+	if err != nil {
+		return err
 	}
 
 	result := make(chan error, 1)

@@ -43,9 +43,9 @@ var errUnsupportedCredSSP = errors.New("unsupported CredSSP authentication")
 const ntlmSignature = "NTLMSSP\x00"
 
 func serveCredSSP(conn net.Conn, session *module.Session) (err error) {
-	first, localErr := readTSRequest(conn)
-	if localErr != nil {
-		return localErr
+	first, err := readTSRequest(conn)
+	if err != nil {
+		return err
 	}
 
 	if ntlmMessageType(first) != ntlmNegotiate {
@@ -54,23 +54,19 @@ func serveCredSSP(conn net.Conn, session *module.Session) (err error) {
 		return writeCredSSPError(conn)
 	}
 
-	var challenge []byte
-
-	challenge, localErr = ntlmChallenge()
-	if localErr != nil {
-		return localErr
+	challenge, err := ntlmChallenge()
+	if err != nil {
+		return err
 	}
 
-	_, localErr = conn.Write(credSSPChallenge(challenge))
-	if localErr != nil {
-		return localErr
+	_, err = conn.Write(credSSPChallenge(challenge))
+	if err != nil {
+		return err
 	}
 
-	var second []byte
-
-	second, localErr = readTSRequest(conn)
-	if localErr != nil {
-		return localErr
+	second, err := readTSRequest(conn)
+	if err != nil {
+		return err
 	}
 
 	if ntlmMessageType(second) != ntlmAuthenticate {
@@ -98,9 +94,9 @@ func ntlmChallenge() (resultBytes []byte, err error) {
 	binary.LittleEndian.PutUint32(packet[16:20], ntlmTargetOffset)
 	binary.LittleEndian.PutUint32(packet[20:24], ntlmFlags)
 
-	_, localErr := io.ReadFull(rand.Reader, packet[24:32])
-	if localErr != nil {
-		return nil, localErr
+	_, err = io.ReadFull(rand.Reader, packet[24:32])
+	if err != nil {
+		return nil, err
 	}
 
 	binary.LittleEndian.PutUint16(packet[40:42], ntlmTargetLength)
@@ -129,9 +125,9 @@ func credSSPToken(token []byte) (resultBytes []byte) {
 func writeCredSSPError(conn net.Conn) (err error) {
 	version := der(derContext0, der(derInteger, []byte{6}))
 	status := der(derContext4, der(derInteger, []byte{0, 0xc0, 0, 0, 0x6d}))
-	_, localErr := conn.Write(der(derSequence, append(version, status...)))
+	_, err = conn.Write(der(derSequence, append(version, status...)))
 
-	return localErr
+	return err
 }
 
 func der(tag byte, payload []byte) (resultBytes []byte) {

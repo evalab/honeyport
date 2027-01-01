@@ -33,12 +33,12 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 
 		return nil, errAuthenticationFailed
 	}
-	serverConn, channels, requests, localErr := gossh.NewServerConn(conn, &serverConfig)
+	serverConn, channels, requests, err := gossh.NewServerConn(conn, &serverConfig)
 	_ = serverConn
 	_ = channels
 	_ = requests
 
-	return localErr
+	return err
 }
 
 const sshKeyBits = 2048
@@ -48,16 +48,14 @@ var errAuthenticationFailed = errors.New("authentication failed")
 type Handler struct{ server *gossh.ServerConfig }
 
 func New(_ config.Listener) (resultValue any, err error) {
-	key, localErr := rsa.GenerateKey(rand.Reader, sshKeyBits)
-	if localErr != nil {
-		return nil, localErr
+	key, err := rsa.GenerateKey(rand.Reader, sshKeyBits)
+	if err != nil {
+		return nil, err
 	}
 
-	var signer gossh.Signer
-
-	signer, localErr = gossh.NewSignerFromKey(key)
-	if localErr != nil {
-		return nil, localErr
+	signer, err := gossh.NewSignerFromKey(key)
+	if err != nil {
+		return nil, err
 	}
 
 	serverConfig := &gossh.ServerConfig{}

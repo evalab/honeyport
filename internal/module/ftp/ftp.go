@@ -38,16 +38,19 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 }
 
 func (h Handler) lines(conn net.Conn, banner string, respond func(string) (resultText string)) (err error) {
-	_, localErr := io.WriteString(conn, banner)
-	if localErr != nil {
-		return localErr
+	_, err = io.WriteString(conn, banner)
+	if err != nil {
+		return err
 	}
 
 	reader := bufio.NewReader(io.LimitReader(conn, maxLineInput))
+
+	var line string
+
 	for {
-		line, localErr := reader.ReadString('\n')
-		if localErr != nil {
-			return localErr
+		line, err = reader.ReadString('\n')
+		if err != nil {
+			return err
 		}
 
 		line = strings.TrimSpace(line)
@@ -55,9 +58,9 @@ func (h Handler) lines(conn net.Conn, banner string, respond func(string) (resul
 			continue
 		}
 
-		_, localErr = io.WriteString(conn, respond(line))
-		if localErr != nil {
-			return localErr
+		_, err = io.WriteString(conn, respond(line))
+		if err != nil {
+			return err
 		}
 	}
 }

@@ -55,14 +55,19 @@ func (s *Server) Run(ctx context.Context) (err error) {
 		s.wg.Wait()
 	}()
 
+	var (
+		closeFn       func() error
+		startListener func()
+	)
+
 	for _, listener := range s.Config.Listeners {
-		closeFn, start, localErr := s.prepareListener(ctx, listener)
-		if localErr != nil {
-			return localErr
+		closeFn, startListener, err = s.prepareListener(ctx, listener)
+		if err != nil {
+			return err
 		}
 
 		closers = append(closers, closeFn)
-		starts = append(starts, start)
+		starts = append(starts, startListener)
 	}
 
 	for _, start := range starts {
@@ -87,9 +92,9 @@ func (s *Server) prepareListener(
 		return nil, nil, fmt.Errorf("%w: %s", ErrUnknownModule, listener.Module)
 	}
 
-	handler, localErr := factory(listener)
-	if localErr != nil {
-		return nil, nil, localErr
+	handler, err := factory(listener)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	addr := net.JoinHostPort(s.Config.ListenIP, strconv.Itoa(listener.Port))
@@ -125,9 +130,9 @@ func (s *Server) prepareUDP(
 		return nil, nil, fmt.Errorf("%w: %s", ErrUnsupportedUDP, name)
 	}
 
-	packetConn, localErr := (&net.ListenConfig{}).ListenPacket(ctx, "udp", addr)
-	if localErr != nil {
-		return nil, nil, localErr
+	packetConn, err := (&net.ListenConfig{}).ListenPacket(ctx, "udp", addr)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	start := func() {
@@ -163,17 +168,19 @@ func (s *Server) prepareTCP(
 	var tlsConfig *tls.Config
 
 	if listener.TLS != nil {
-		cert, localErr := tls.LoadX509KeyPair(listener.TLS.Cert, listener.TLS.Key)
-		if localErr != nil {
-			return nil, nil, localErr
+		var cert tls.Certificate
+
+		cert, err = tls.LoadX509KeyPair(listener.TLS.Cert, listener.TLS.Key)
+		if err != nil {
+			return nil, nil, err
 		}
 
 		tlsConfig = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
 	}
 
-	conn, localErr := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
-	if localErr != nil {
-		return nil, nil, localErr
+	conn, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	if tlsConfig != nil {

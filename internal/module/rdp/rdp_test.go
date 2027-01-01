@@ -25,9 +25,7 @@ func TestCredSSPStart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var value any
-
-	value, err = rdp.New(config.Listener{StartTLS: &certificate})
+	value, err := rdp.New(config.Listener{StartTLS: &certificate})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,9 +93,7 @@ func exchangeCredSSP(t *testing.T, conn net.Conn, certPath string, first []byte)
 
 	roots := x509.NewCertPool()
 
-	var certPEM []byte
-
-	certPEM, err = os.ReadFile(certPath)
+	certPEM, err := os.ReadFile(certPath)
 	if err != nil {
 		t.Fatal(err)
 	}

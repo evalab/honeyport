@@ -13,26 +13,26 @@ import (
 )
 
 func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) (err error) {
-	_, localErr := io.WriteString(conn, "RFB 003.008\n")
-	if localErr != nil {
-		return localErr
+	_, err = io.WriteString(conn, "RFB 003.008\n")
+	if err != nil {
+		return err
 	}
 
 	packet := make([]byte, vncChallengeSize)
 
-	_, localErr = io.ReadFull(conn, packet[:12])
-	if localErr != nil {
-		return localErr
+	_, err = io.ReadFull(conn, packet[:12])
+	if err != nil {
+		return err
 	}
 
-	_, localErr = conn.Write([]byte{1, 2})
-	if localErr != nil {
-		return localErr
+	_, err = conn.Write([]byte{1, 2})
+	if err != nil {
+		return err
 	}
 
-	_, localErr = io.ReadFull(conn, packet[:1])
-	if localErr != nil {
-		return localErr
+	_, err = io.ReadFull(conn, packet[:1])
+	if err != nil {
+		return err
 	}
 
 	session.Event("auth_attempt", "selected", "")
@@ -47,26 +47,26 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 func vncPassword(conn net.Conn, session *module.Session, packet []byte) (err error) {
 	challenge := make([]byte, vncChallengeSize)
 
-	_, localErr := rand.Read(challenge)
-	if localErr != nil {
-		return localErr
+	_, err = rand.Read(challenge)
+	if err != nil {
+		return err
 	}
 
-	_, localErr = conn.Write(challenge)
-	if localErr != nil {
-		return localErr
+	_, err = conn.Write(challenge)
+	if err != nil {
+		return err
 	}
 
-	_, localErr = io.ReadFull(conn, packet)
-	if localErr != nil {
-		return localErr
+	_, err = io.ReadFull(conn, packet)
+	if err != nil {
+		return err
 	}
 
 	session.Event("auth_attempt", "denied", "")
 
-	_, localErr = conn.Write([]byte{0, 0, 0, 1})
+	_, err = conn.Write([]byte{0, 0, 0, 1})
 
-	return localErr
+	return err
 }
 
 const (

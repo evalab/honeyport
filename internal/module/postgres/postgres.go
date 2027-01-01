@@ -14,20 +14,20 @@ import (
 )
 
 func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) (err error) {
-	code, localErr := readPostgresStartup(conn)
-	if localErr != nil {
-		return localErr
+	code, err := readPostgresStartup(conn)
+	if err != nil {
+		return err
 	}
 
 	if code == postgresSSLRequest {
-		_, localErr = conn.Write([]byte("N"))
-		if localErr != nil {
-			return localErr
+		_, err = conn.Write([]byte("N"))
+		if err != nil {
+			return err
 		}
 
-		code, localErr = readPostgresStartup(conn)
-		if localErr != nil {
-			return localErr
+		code, err = readPostgresStartup(conn)
+		if err != nil {
+			return err
 		}
 	}
 
@@ -41,16 +41,16 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 func postgresLogin(conn net.Conn, session *module.Session) (err error) {
 	session.Event("auth_attempt", "startup", "")
 
-	_, localErr := conn.Write([]byte{'R', 0, 0, 0, 8, 0, 0, 0, 3})
-	if localErr != nil {
-		return localErr
+	_, err = conn.Write([]byte{'R', 0, 0, 0, 8, 0, 0, 0, 3})
+	if err != nil {
+		return err
 	}
 
 	header := make([]byte, postgresMessageHeader)
 
-	_, localErr = io.ReadFull(conn, header)
-	if localErr != nil {
-		return localErr
+	_, err = io.ReadFull(conn, header)
+	if err != nil {
+		return err
 	}
 
 	size := int(binary.BigEndian.Uint32(header[1:]))
@@ -58,9 +58,9 @@ func postgresLogin(conn net.Conn, session *module.Session) (err error) {
 		return errInvalidPostgresPacket
 	}
 
-	_, localErr = io.CopyN(io.Discard, conn, int64(size-packetHeaderSize))
-	if localErr != nil {
-		return localErr
+	_, err = io.CopyN(io.Discard, conn, int64(size-packetHeaderSize))
+	if err != nil {
+		return err
 	}
 
 	session.Event("auth_attempt", "denied", "")
@@ -75,17 +75,17 @@ func postgresDenial(conn net.Conn) (err error) {
 	binary.BigEndian.PutUint32(packet[1:], uint32(packetHeaderSize+len(fields)))
 	packet = append(packet, fields...)
 
-	_, localErr := conn.Write(packet)
+	_, err = conn.Write(packet)
 
-	return localErr
+	return err
 }
 
 func readPostgresStartup(conn net.Conn) (startupCode uint32, err error) {
 	header := make([]byte, postgresStartupMin)
 
-	_, localErr := io.ReadFull(conn, header)
-	if localErr != nil {
-		return 0, localErr
+	_, err = io.ReadFull(conn, header)
+	if err != nil {
+		return 0, err
 	}
 
 	size := int(binary.BigEndian.Uint32(header[:packetHeaderSize]))
@@ -93,9 +93,9 @@ func readPostgresStartup(conn net.Conn) (startupCode uint32, err error) {
 		return 0, errInvalidPostgresPacket
 	}
 
-	_, localErr = io.CopyN(io.Discard, conn, int64(size-postgresStartupMin))
-	if localErr != nil {
-		return 0, localErr
+	_, err = io.CopyN(io.Discard, conn, int64(size-postgresStartupMin))
+	if err != nil {
+		return 0, err
 	}
 
 	return binary.BigEndian.Uint32(header[packetHeaderSize:]), nil

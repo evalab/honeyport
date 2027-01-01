@@ -48,16 +48,16 @@ func Registry() (resultMap map[string]core.Factory) { return map[string]core.Fac
 
 func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) (err error) {
 	if h.netbios {
-		localErr := acceptNetbios(conn)
-		if localErr != nil {
-			return localErr
+		err = acceptNetbios(conn)
+		if err != nil {
+			return err
 		}
 	}
 
 	for {
-		localErr := handleFrame(conn, session)
-		if localErr != nil {
-			return localErr
+		err = handleFrame(conn, session)
+		if err != nil {
+			return err
 		}
 	}
 }
@@ -65,9 +65,9 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 func acceptNetbios(conn net.Conn) (err error) {
 	header := make([]byte, netbiosHeaderSize)
 
-	_, localErr := io.ReadFull(conn, header)
-	if localErr != nil {
-		return localErr
+	_, err = io.ReadFull(conn, header)
+	if err != nil {
+		return err
 	}
 
 	if header[0] != netbiosSessionRequest {
@@ -79,20 +79,20 @@ func acceptNetbios(conn net.Conn) (err error) {
 		return errFrame
 	}
 
-	_, localErr = io.CopyN(io.Discard, conn, int64(size))
-	if localErr != nil {
-		return localErr
+	_, err = io.CopyN(io.Discard, conn, int64(size))
+	if err != nil {
+		return err
 	}
 
-	_, localErr = conn.Write([]byte{netbiosPositiveResponse, 0, 0, 0})
+	_, err = conn.Write([]byte{netbiosPositiveResponse, 0, 0, 0})
 
-	return localErr
+	return err
 }
 
 func handleFrame(conn net.Conn, session *module.Session) (err error) {
-	request, localErr := readFrame(conn)
-	if localErr != nil {
-		return localErr
+	request, err := readFrame(conn)
+	if err != nil {
+		return err
 	}
 
 	if len(request) < headerSize || string(request[:4]) != "\xfeSMB" {
@@ -113,16 +113,14 @@ func handleFrame(conn net.Conn, session *module.Session) (err error) {
 }
 
 func handleNegotiate(conn net.Conn, request []byte) (err error) {
-	dialect, localErr := chooseDialect(request[headerSize:])
-	if localErr != nil {
-		return localErr
+	dialect, err := chooseDialect(request[headerSize:])
+	if err != nil {
+		return err
 	}
 
-	var response []byte
-
-	response, localErr = negotiateResponse(request, dialect)
-	if localErr != nil {
-		return localErr
+	response, err := negotiateResponse(request, dialect)
+	if err != nil {
+		return err
 	}
 
 	return writeFrame(conn, response)
@@ -164,9 +162,9 @@ func negotiateResponse(request []byte, dialect uint16) (resultBytes []byte, err 
 	binary.LittleEndian.PutUint16(body[2:4], 1)
 	binary.LittleEndian.PutUint16(body[4:6], dialect)
 
-	_, localErr := rand.Read(body[8:24])
-	if localErr != nil {
-		return nil, localErr
+	_, err = rand.Read(body[8:24])
+	if err != nil {
+		return nil, err
 	}
 
 	for _, offset := range []int{28, 32, 36} {
@@ -205,9 +203,9 @@ func responseHeader(request []byte, status uint32) (resultBytes []byte) {
 func readFrame(conn net.Conn) (resultBytes []byte, err error) {
 	header := make([]byte, netbiosHeaderSize)
 
-	_, localErr := io.ReadFull(conn, header)
-	if localErr != nil {
-		return nil, localErr
+	_, err = io.ReadFull(conn, header)
+	if err != nil {
+		return nil, err
 	}
 
 	if header[0] != 0 {
@@ -220,16 +218,16 @@ func readFrame(conn net.Conn) (resultBytes []byte, err error) {
 	}
 
 	frame := make([]byte, size)
-	_, localErr = io.ReadFull(conn, frame)
+	_, err = io.ReadFull(conn, frame)
 
-	return frame, localErr
+	return frame, err
 }
 
 func writeFrame(conn net.Conn, frame []byte) (err error) {
 	header := make([]byte, netbiosHeaderSize, netbiosHeaderSize+len(frame))
 	binary.BigEndian.PutUint32(header, uint32(len(frame)))
 
-	_, localErr := conn.Write(append(header, frame...))
+	_, err = conn.Write(append(header, frame...))
 
-	return localErr
+	return err
 }

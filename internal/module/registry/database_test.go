@@ -136,9 +136,7 @@ func TestIMAPLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var response string
-
-	response, err = client.ReadLine()
+	response, err := client.ReadLine()
 	if err != nil || response != "A1 NO authentication failed" {
 		t.Fatalf("login: %q, %v", response, err)
 	}

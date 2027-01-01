@@ -51,9 +51,7 @@ func TestDockerHTTPClient(t *testing.T) {
 
 	body := strings.NewReader("{}")
 
-	var request *http.Request
-
-	request, err = http.NewRequestWithContext(
+	request, err := http.NewRequestWithContext(
 		context.Background(),
 		http.MethodPost,
 		"http://decoy/v1.50/containers/create",
@@ -65,9 +63,7 @@ func TestDockerHTTPClient(t *testing.T) {
 
 	request.Header.Set("Content-Type", "application/json")
 
-	var response *http.Response
-
-	response, err = client.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,9 +129,7 @@ func dockerGET(t *testing.T, path string) (statusCode int, body string) {
 
 	client := &http.Client{Transport: transport, Timeout: 3 * time.Second}
 
-	var request *http.Request
-
-	request, err = http.NewRequestWithContext(
+	request, err := http.NewRequestWithContext(
 		context.Background(),
 		http.MethodGet,
 		"http://decoy"+path,
@@ -145,17 +139,13 @@ func dockerGET(t *testing.T, path string) (statusCode int, body string) {
 		t.Fatal(err)
 	}
 
-	var response *http.Response
-
-	response, err = client.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
 
-	var buffer []byte
-
-	buffer, err = io.ReadAll(response.Body)
+	buffer, err := io.ReadAll(response.Body)
 	if err != nil {
 		t.Fatal(err)
 	}

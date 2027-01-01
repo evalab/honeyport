@@ -17,9 +17,9 @@ import (
 const keyFileMode = 0o600
 
 func Create(directory string) (resultTLS config.TLS, err error) {
-	key, localErr := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if localErr != nil {
-		return config.TLS{}, localErr
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return config.TLS{}, err
 	}
 
 	now := time.Now()
@@ -29,37 +29,33 @@ func Create(directory string) (resultTLS config.TLS, err error) {
 		DNSNames: []string{"honeyport.invalid"},
 	}
 
-	var certDER []byte
-
-	certDER, localErr = x509.CreateCertificate(
+	certDER, err := x509.CreateCertificate(
 		rand.Reader,
 		template,
 		template,
 		&key.PublicKey,
 		key,
 	)
-	if localErr != nil {
-		return config.TLS{}, localErr
+	if err != nil {
+		return config.TLS{}, err
 	}
 
-	var keyDER []byte
-
-	keyDER, localErr = x509.MarshalPKCS8PrivateKey(key)
-	if localErr != nil {
-		return config.TLS{}, localErr
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return config.TLS{}, err
 	}
 
 	certPath := filepath.Join(directory, "cert.pem")
 	keyPath := filepath.Join(directory, "key.pem")
 
-	localErr = writePEM(certPath, "CERTIFICATE", certDER)
-	if localErr != nil {
-		return config.TLS{}, localErr
+	err = writePEM(certPath, "CERTIFICATE", certDER)
+	if err != nil {
+		return config.TLS{}, err
 	}
 
-	localErr = writePEM(keyPath, "PRIVATE KEY", keyDER)
-	if localErr != nil {
-		return config.TLS{}, localErr
+	err = writePEM(keyPath, "PRIVATE KEY", keyDER)
+	if err != nil {
+		return config.TLS{}, err
 	}
 
 	return config.TLS{Cert: certPath, Key: keyPath}, nil

@@ -27,9 +27,7 @@ func TestSMTPStartTLSAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var value any
-
-	value, err = registry.All()["smtp"](config.Listener{StartTLS: &certificate})
+	value, err := registry.All()["smtp"](config.Listener{StartTLS: &certificate})
 	if err != nil {
 		t.Fatal(err)
 	}

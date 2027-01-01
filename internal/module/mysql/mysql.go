@@ -16,9 +16,9 @@ import (
 func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) (err error) {
 	challenge := make([]byte, mysqlChallengeSize)
 
-	_, localErr := rand.Read(challenge)
-	if localErr != nil {
-		return localErr
+	_, err = rand.Read(challenge)
+	if err != nil {
+		return err
 	}
 
 	payload := make([]byte, 0, mysqlHandshakeCapacity)
@@ -43,16 +43,16 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 		0,
 	}
 
-	_, localErr = conn.Write(append(head, payload...))
-	if localErr != nil {
-		return localErr
+	_, err = conn.Write(append(head, payload...))
+	if err != nil {
+		return err
 	}
 
 	hdr := make([]byte, mysqlHeaderSize)
 
-	_, localErr = io.ReadFull(conn, hdr)
-	if localErr != nil {
-		return localErr
+	_, err = io.ReadFull(conn, hdr)
+	if err != nil {
+		return err
 	}
 
 	count := int(hdr[0]) | int(hdr[1])<<mysqlPacketLengthShift | int(hdr[2])<<mysqlPacketHighShift
@@ -60,17 +60,17 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 		return nil
 	}
 
-	_, localErr = io.CopyN(io.Discard, conn, int64(count))
-	if localErr != nil {
-		return localErr
+	_, err = io.CopyN(io.Discard, conn, int64(count))
+	if err != nil {
+		return err
 	}
 
 	session.Event("auth_attempt", "denied", "")
 
 	msg := []byte("\xff\x15\x04#28000Access denied")
-	_, localErr = conn.Write(append([]byte{byte(len(msg)), 0, 0, 2}, msg...))
+	_, err = conn.Write(append([]byte{byte(len(msg)), 0, 0, 2}, msg...))
 
-	return localErr
+	return err
 }
 
 const (

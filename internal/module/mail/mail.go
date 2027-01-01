@@ -32,8 +32,8 @@ type Handler struct {
 	startTLS *tls.Config
 }
 
-func Registry() (resultMap map[string]core.Factory) {
-	factories := make(map[string]core.Factory)
+func Registry() (factories map[string]core.Factory) {
+	factories = make(map[string]core.Factory)
 	for _, name := range []string{"smtp", "imap"} {
 		factories[name] = func(listener config.Listener) (resultValue any, err error) {
 			return New(name, listener)
@@ -47,9 +47,11 @@ func New(name string, listener config.Listener) (resultValue any, err error) {
 	handler := Handler{name: name}
 
 	if listener.StartTLS != nil {
-		cert, localErr := tls.LoadX509KeyPair(listener.StartTLS.Cert, listener.StartTLS.Key)
-		if localErr != nil {
-			return nil, localErr
+		var cert tls.Certificate
+
+		cert, err = tls.LoadX509KeyPair(listener.StartTLS.Cert, listener.StartTLS.Key)
+		if err != nil {
+			return nil, err
 		}
 
 		handler.startTLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}
@@ -69,25 +71,27 @@ func (h Handler) ServeConn(ctx context.Context, conn net.Conn, session *module.S
 func (h Handler) smtp(ctx context.Context, conn net.Conn, session *module.Session) (err error) {
 	mail := newMailSession(conn)
 
-	localErr := mail.write("220 mail.example ESMTP\r\n")
-	if localErr != nil {
-		return localErr
+	err = mail.write("220 mail.example ESMTP\r\n")
+	if err != nil {
+		return err
 	}
 
+	var line string
+
 	for {
-		line, localErr := mail.reader.ReadString('\n')
-		if localErr != nil {
-			return localErr
+		line, err = mail.reader.ReadString('\n')
+		if err != nil {
+			return err
 		}
 
-		localErr = h.smtpCommand(
+		err = h.smtpCommand(
 			ctx,
 			mail,
 			session,
 			strings.ToUpper(strings.TrimSpace(line)),
 		)
-		if localErr != nil {
-			return localErr
+		if err != nil {
+			return err
 		}
 	}
 }
@@ -102,9 +106,9 @@ func (h Handler) smtpCommand(ctx context.Context, mail *mailSession, session *mo
 
 		return mail.write(reply)
 	case command == "STARTTLS" && h.startTLS != nil && !mail.secure:
-		localErr := mail.write("220 Ready to start TLS\r\n")
-		if localErr != nil {
-			return localErr
+		err = mail.write("220 Ready to start TLS\r\n")
+		if err != nil {
+			return err
 		}
 
 		return mail.upgrade(ctx, h.startTLS)
@@ -120,25 +124,27 @@ func (h Handler) smtpCommand(ctx context.Context, mail *mailSession, session *mo
 func (h Handler) imap(ctx context.Context, conn net.Conn, session *module.Session) (err error) {
 	mail := newMailSession(conn)
 
-	localErr := mail.write("* OK IMAP4rev1 ready\r\n")
-	if localErr != nil {
-		return localErr
+	err = mail.write("* OK IMAP4rev1 ready\r\n")
+	if err != nil {
+		return err
 	}
 
+	var line string
+
 	for {
-		line, localErr := mail.reader.ReadString('\n')
-		if localErr != nil {
-			return localErr
+		line, err = mail.reader.ReadString('\n')
+		if err != nil {
+			return err
 		}
 
-		localErr = h.imapLine(
+		err = h.imapLine(
 			ctx,
 			mail,
 			session,
 			line,
 		)
-		if localErr != nil {
-			return localErr
+		if err != nil {
+			return err
 		}
 	}
 }
@@ -177,9 +183,9 @@ func (h Handler) imapCommand(
 			return mail.write(tag + " BAD STARTTLS unavailable\r\n")
 		}
 
-		localErr := mail.write(tag + " OK Begin TLS negotiation\r\n")
-		if localErr != nil {
-			return localErr
+		err = mail.write(tag + " OK Begin TLS negotiation\r\n")
+		if err != nil {
+			return err
 		}
 
 		return mail.upgrade(ctx, h.startTLS)
@@ -193,17 +199,17 @@ func (h Handler) imapCommand(
 }
 
 func (mail *mailSession) write(reply string) (err error) {
-	_, localErr := io.WriteString(mail.conn, reply)
+	_, err = io.WriteString(mail.conn, reply)
 
-	return localErr
+	return err
 }
 
 func (mail *mailSession) upgrade(ctx context.Context, config *tls.Config) (err error) {
 	secure := tls.Server(mail.conn, config)
 
-	localErr := secure.HandshakeContext(ctx)
-	if localErr != nil {
-		return localErr
+	err = secure.HandshakeContext(ctx)
+	if err != nil {
+		return err
 	}
 
 	mail.conn = secure

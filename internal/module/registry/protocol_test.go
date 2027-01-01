@@ -134,9 +134,7 @@ func TestSSHClientAuth(t *testing.T) {
 		HostKeyCallback: func(_ string, _ net.Addr, _ ssh.PublicKey) (err error) { return nil },
 	}
 
-	var sshConn ssh.Conn
-
-	sshConn, _, _, err = ssh.NewClientConn(client, "honeyport.invalid:22", clientConfig)
+	sshConn, _, _, err := ssh.NewClientConn(client, "honeyport.invalid:22", clientConfig)
 	if err == nil {
 		_ = sshConn.Close()
 
@@ -244,9 +242,7 @@ func TestHTTPScenarios(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var line string
-
-	line, err = bufio.NewReader(client).ReadString('\n')
+	line, err := bufio.NewReader(client).ReadString('\n')
 	if err != nil || !strings.Contains(line, "404") {
 		t.Fatalf("disabled scenario returned %q: %v", line, err)
 	}

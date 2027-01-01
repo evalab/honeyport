@@ -18,9 +18,9 @@ import (
 func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) (err error) {
 	reader := bufio.NewReader(io.LimitReader(conn, maxRequestInput))
 
-	req, localErr := http.ReadRequest(reader)
-	if localErr != nil {
-		return localErr
+	req, err := http.ReadRequest(reader)
+	if err != nil {
+		return err
 	}
 	defer req.Body.Close()
 
@@ -99,9 +99,7 @@ func dockerPath(path string) (resultText string) {
 		return path
 	}
 
-	var major, minor string
-
-	major, minor, ok = strings.Cut(version[:separator], ".")
+	major, minor, ok := strings.Cut(version[:separator], ".")
 	if !ok || !decimal(major) || !decimal(minor) {
 		return path
 	}
@@ -152,8 +150,8 @@ type Handler struct {
 	scenarios []string
 }
 
-func Registry() (resultMap map[string]core.Factory) {
-	factories := make(map[string]core.Factory)
+func Registry() (factories map[string]core.Factory) {
+	factories = make(map[string]core.Factory)
 	for _, name := range []string{"http", "wordpress", "api", "docker"} {
 		factories[name] = func(listener config.Listener) (resultValue any, err error) {
 			return Handler{name: name, scenarios: listener.Scenarios}, nil

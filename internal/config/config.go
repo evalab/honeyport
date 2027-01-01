@@ -59,37 +59,35 @@ type TLS struct {
 	Key  string `json:"key"`
 }
 
-func Load(path string) (resultConfig Config, err error) {
-	var cfg Config
-
-	file, localErr := os.Open(path)
-	if localErr != nil {
-		return cfg, localErr
+func Load(path string) (cfg Config, err error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return cfg, err
 	}
 	defer file.Close()
 
 	decoder := json.NewDecoder(file)
 	decoder.DisallowUnknownFields()
 
-	localErr = decoder.Decode(&cfg)
-	if localErr != nil {
-		return cfg, localErr
+	err = decoder.Decode(&cfg)
+	if err != nil {
+		return cfg, err
 	}
 
 	var extra any
 
-	localErr = decoder.Decode(&extra)
-	if localErr == nil {
+	err = decoder.Decode(&extra)
+	if err == nil {
 		return cfg, ErrMultipleValues
 	}
 
-	if !errors.Is(localErr, io.EOF) {
-		return cfg, localErr
+	if !errors.Is(err, io.EOF) {
+		return cfg, err
 	}
 
-	localErr = cfg.validate()
-	if localErr != nil {
-		return cfg, localErr
+	err = cfg.validate()
+	if err != nil {
+		return cfg, err
 	}
 
 	return cfg, nil
@@ -106,23 +104,23 @@ func (cfg *Config) validate() (err error) {
 
 	cfg.defaults()
 
-	localErr := cfg.parseTimeout()
-	if localErr != nil {
-		return localErr
+	err = cfg.parseTimeout()
+	if err != nil {
+		return err
 	}
 
 	seen := make(map[string]bool, len(cfg.Listeners))
 	for index := range cfg.Listeners {
 		listener := &cfg.Listeners[index]
 
-		localErr = listener.validate(index)
-		if localErr != nil {
-			return localErr
+		err = listener.validate(index)
+		if err != nil {
+			return err
 		}
 
-		localErr = uniqueListener(listener, seen)
-		if localErr != nil {
-			return localErr
+		err = uniqueListener(listener, seen)
+		if err != nil {
+			return err
 		}
 	}
 
@@ -134,10 +132,8 @@ func (cfg *Config) parseTimeout() (err error) {
 		return nil
 	}
 
-	var localErr error
-
-	cfg.Limits.SessionTimeout, localErr = time.ParseDuration(cfg.Limits.RawTimeout)
-	if localErr != nil || cfg.Limits.SessionTimeout <= 0 {
+	cfg.Limits.SessionTimeout, err = time.ParseDuration(cfg.Limits.RawTimeout)
+	if err != nil || cfg.Limits.SessionTimeout <= 0 {
 		return ErrInvalidTimeout
 	}
 

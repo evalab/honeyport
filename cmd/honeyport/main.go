@@ -27,16 +27,14 @@ func run() (err error) {
 
 	flag.Parse()
 
-	cfg, localErr := config.Load(*path)
-	if localErr != nil {
-		return localErr
+	cfg, err := config.Load(*path)
+	if err != nil {
+		return err
 	}
 
-	var writer *event.Writer
-
-	writer, localErr = event.New(cfg.Events.File, cfg.Events.QueueSize)
-	if localErr != nil {
-		return localErr
+	writer, err := event.New(cfg.Events.File, cfg.Events.QueueSize)
+	if err != nil {
+		return err
 	}
 	defer writer.Close()
 

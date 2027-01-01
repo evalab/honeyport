@@ -17,10 +17,13 @@ import (
 
 func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) (err error) {
 	reader := bufio.NewReader(io.LimitReader(conn, maxRequestInput))
+
+	var parts []string
+
 	for {
-		parts, localErr := readRedisArray(reader)
-		if localErr != nil {
-			return localErr
+		parts, err = readRedisArray(reader)
+		if err != nil {
+			return err
 		}
 
 		response := "-NOAUTH Authentication required.\r\n"
@@ -34,17 +37,17 @@ func (h Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Ses
 			response = "-WRONGPASS invalid username-password pair\r\n"
 		}
 
-		_, localErr = io.WriteString(conn, response)
-		if localErr != nil {
-			return localErr
+		_, err = io.WriteString(conn, response)
+		if err != nil {
+			return err
 		}
 	}
 }
 
 func readRedisArray(reader *bufio.Reader) (resultItems []string, err error) {
-	line, localErr := reader.ReadString('\n')
-	if localErr != nil {
-		return nil, localErr
+	line, err := reader.ReadString('\n')
+	if err != nil {
+		return nil, err
 	}
 
 	if !strings.HasPrefix(line, "*") {
@@ -53,9 +56,9 @@ func readRedisArray(reader *bufio.Reader) (resultItems []string, err error) {
 
 	var count int
 
-	_, localErr = fmt.Sscanf(line, "*%d", &count)
-	if localErr != nil {
-		return nil, localErr
+	_, err = fmt.Sscanf(line, "*%d", &count)
+	if err != nil {
+		return nil, err
 	}
 
 	if count < 1 || count > maxRedisParts {
@@ -63,10 +66,13 @@ func readRedisArray(reader *bufio.Reader) (resultItems []string, err error) {
 	}
 
 	parts := make([]string, count)
+
+	var part string
+
 	for index := range parts {
-		part, localErr := readRedisPart(reader)
-		if localErr != nil {
-			return nil, localErr
+		part, err = readRedisPart(reader)
+		if err != nil {
+			return nil, err
 		}
 
 		parts[index] = part
@@ -76,16 +82,16 @@ func readRedisArray(reader *bufio.Reader) (resultItems []string, err error) {
 }
 
 func readRedisPart(reader *bufio.Reader) (resultText string, err error) {
-	header, localErr := reader.ReadString('\n')
-	if localErr != nil {
-		return "", localErr
+	header, err := reader.ReadString('\n')
+	if err != nil {
+		return "", err
 	}
 
 	var size int
 
-	_, localErr = fmt.Sscanf(header, "$%d", &size)
-	if localErr != nil {
-		return "", localErr
+	_, err = fmt.Sscanf(header, "$%d", &size)
+	if err != nil {
+		return "", err
 	}
 
 	if size < 0 || size > maxRedisPartSize {
@@ -94,9 +100,9 @@ func readRedisPart(reader *bufio.Reader) (resultText string, err error) {
 
 	packet := make([]byte, size+redisLineEndingSize)
 
-	_, localErr = io.ReadFull(reader, packet)
-	if localErr != nil {
-		return "", localErr
+	_, err = io.ReadFull(reader, packet)
+	if err != nil {
+		return "", err
 	}
 
 	if string(packet[size:]) != "\r\n" {

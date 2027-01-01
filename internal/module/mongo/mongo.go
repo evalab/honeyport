@@ -45,17 +45,21 @@ func New(_ config.Listener) (resultValue any, err error) { return Handler{}, nil
 func Registry() (resultMap map[string]core.Factory)      { return map[string]core.Factory{"mongo": New} }
 
 func (Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Session) (err error) {
+	var (
+		packet            []byte
+		opcode, requestID int32
+		command           string
+	)
+
 	for {
-		packet, opcode, requestID, localErr := readMessage(conn)
-		if localErr != nil {
-			return localErr
+		packet, opcode, requestID, err = readMessage(conn)
+		if err != nil {
+			return err
 		}
 
-		var command string
-
-		command, localErr = commandName(packet, opcode)
-		if localErr != nil {
-			return localErr
+		command, err = commandName(packet, opcode)
+		if err != nil {
+			return err
 		}
 
 		response := errorDocument()
@@ -69,14 +73,14 @@ func (Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Sessi
 			session.Event("protected_request", "denied", command)
 		}
 
-		localErr = writeMessage(
+		err = writeMessage(
 			conn,
 			opcode,
 			requestID,
 			response,
 		)
-		if localErr != nil {
-			return localErr
+		if err != nil {
+			return err
 		}
 	}
 }
@@ -84,9 +88,9 @@ func (Handler) ServeConn(_ context.Context, conn net.Conn, session *module.Sessi
 func readMessage(conn net.Conn) (messageBody []byte, messageOpcode int32, messageID int32, err error) {
 	header := make([]byte, headerSize)
 
-	_, localErr := io.ReadFull(conn, header)
-	if localErr != nil {
-		return nil, 0, 0, localErr
+	_, err = io.ReadFull(conn, header)
+	if err != nil {
+		return nil, 0, 0, err
 	}
 
 	size := int(binary.LittleEndian.Uint32(header[:4]))
@@ -96,18 +100,18 @@ func readMessage(conn net.Conn) (messageBody []byte, messageOpcode int32, messag
 
 	packet := make([]byte, size-headerSize)
 
-	_, localErr = io.ReadFull(conn, packet)
-	if localErr != nil {
-		return nil, 0, 0, localErr
+	_, err = io.ReadFull(conn, packet)
+	if err != nil {
+		return nil, 0, 0, err
 	}
 
 	return packet, int32(binary.LittleEndian.Uint32(header[12:16])), int32(binary.LittleEndian.Uint32(header[4:8])), nil
 }
 
 func commandName(packet []byte, opcode int32) (resultText string, err error) {
-	document, localErr := commandDocument(packet, opcode)
-	if localErr != nil {
-		return "", localErr
+	document, err := commandDocument(packet, opcode)
+	if err != nil {
+		return "", err
 	}
 
 	if len(document) < minDocument {
@@ -171,9 +175,9 @@ func writeMessage(conn net.Conn, requestOpcode, requestID int32, document []byte
 	binary.LittleEndian.PutUint32(header[4:8], 1)
 	binary.LittleEndian.PutUint32(header[8:12], uint32(requestID))
 	binary.LittleEndian.PutUint32(header[12:16], uint32(opcode))
-	_, localErr := conn.Write(append(header, body...))
+	_, err = conn.Write(append(header, body...))
 
-	return localErr
+	return err
 }
 
 func helloDocument() (resultBytes []byte) {
