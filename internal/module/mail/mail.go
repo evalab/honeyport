@@ -24,8 +24,10 @@ func newMailSession(conn net.Conn) (resultMailSession *mailSession) {
 	return &mailSession{conn: conn, reader: bufio.NewReader(io.LimitReader(conn, maxLineInput))}
 }
 
-const maxLineInput = 16384
-const imapCommandFields = 2
+const (
+	maxLineInput      = 16384
+	imapCommandFields = 2
+)
 
 type Handler struct {
 	name     string

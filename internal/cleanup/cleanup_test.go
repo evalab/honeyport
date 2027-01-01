@@ -7,8 +7,10 @@ import (
 	"github.com/evalab/honeyport/internal/cleanup"
 )
 
-var errOperation = errors.New("operation failed")
-var errClose = errors.New("close failed")
+var (
+	errOperation = errors.New("operation failed")
+	errClose     = errors.New("close failed")
+)
 
 func TestCloseAllPreservesBothErrors(t *testing.T) {
 	t.Parallel()
