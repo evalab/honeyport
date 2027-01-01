@@ -25,6 +25,7 @@ var (
 	ErrInvalidListener   = errors.New("invalid listener")
 	ErrInvalidTransport  = errors.New("invalid transport")
 	ErrInvalidTLS        = errors.New("invalid TLS listener")
+	ErrInvalidScenario   = errors.New("invalid scenario")
 	ErrDuplicateListener = errors.New("duplicate listener")
 )
 
@@ -47,6 +48,7 @@ type Listener struct {
 	Port      int      `json:"port"`
 	Transport string   `json:"transport"`
 	TLS       *TLS     `json:"tls"`
+	StartTLS  *TLS     `json:"starttls"`
 	Scenarios []string `json:"scenarios"`
 }
 
@@ -161,15 +163,23 @@ func (listener *Listener) validate(index int) error {
 		listener.Transport = "tcp"
 	}
 
-	if listener.Transport != "tcp" && listener.Transport != "udp" {
+	if !listener.validTransport() {
 		return fmt.Errorf("%w %s", ErrInvalidTransport, listener.Transport)
 	}
 
-	if !listener.validTLS() {
+	if !listener.validTLS() || !listener.validStartTLS() {
 		return fmt.Errorf("%w %d", ErrInvalidTLS, index)
 	}
 
+	if !listener.validScenarios() {
+		return fmt.Errorf("%w %d", ErrInvalidScenario, index)
+	}
+
 	return nil
+}
+
+func (listener *Listener) validTransport() bool {
+	return listener.Transport == "tcp" || listener.Transport == "udp"
 }
 
 func uniqueListener(listener *Listener, seen map[string]bool) error {
@@ -188,5 +198,38 @@ func (listener *Listener) validTLS() bool {
 		return true
 	}
 
-	return listener.Transport == "tcp" && listener.TLS.Cert != "" && listener.TLS.Key != ""
+	return listener.Transport == "tcp" && listener.Module != "rdp" &&
+		listener.TLS.Cert != "" && listener.TLS.Key != ""
+}
+
+func (listener *Listener) validStartTLS() bool {
+	if listener.StartTLS == nil {
+		return true
+	}
+
+	return (listener.Module == "smtp" || listener.Module == "imap" || listener.Module == "rdp") &&
+		listener.Transport == "tcp" && listener.TLS == nil &&
+		listener.StartTLS.Cert != "" && listener.StartTLS.Key != ""
+}
+
+func (listener *Listener) validScenarios() bool {
+	if len(listener.Scenarios) == 0 {
+		return true
+	}
+
+	if listener.Module != "http" {
+		return false
+	}
+
+	for _, scenario := range listener.Scenarios {
+		if !validScenarioName(scenario) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func validScenarioName(name string) bool {
+	return name == "wordpress" || name == "api"
 }

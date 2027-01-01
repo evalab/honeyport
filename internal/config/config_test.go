@@ -24,6 +24,8 @@ func TestLoad(t *testing.T) {
 		{"unknown_field", unknownField, "unknown field"},
 		{"bad_ip", strings.Replace(base, "127.0.0.1", "localhost", 1), "listen_ip"},
 		{"trailing_json", base + ` {}`, "multiple JSON values"},
+		{"unknown_scenario", `{"listen_ip":"127.0.0.1","listeners":[{"module":"http","port":8080,"scenarios":["missing"]}]}`, "scenario"},
+		{"rdp_early_tls", `{"listen_ip":"127.0.0.1","listeners":[{"module":"rdp","port":3389,"tls":{"cert":"a","key":"b"}}]}`, "TLS"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

@@ -1,0 +1,59 @@
+package standard
+
+import (
+	"bufio"
+	"io"
+	"net"
+	"strings"
+
+	"github.com/evalab/portdome/internal/module"
+)
+
+func (h *Handler) ftp(conn net.Conn, session *module.Session) error {
+	return h.lines(conn, "220 FTP ready\r\n", func(line string) string {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			return "500 Invalid command\r\n"
+		}
+
+		switch strings.ToUpper(fields[0]) {
+		case "USER":
+			session.Event("auth_attempt", "user", "")
+
+			return "331 Password required\r\n"
+		case "PASS":
+			session.Event("auth_attempt", "denied", "")
+
+			return "530 Login incorrect\r\n"
+		case "QUIT":
+			return "221 Goodbye\r\n"
+		default:
+			return "502 Command not implemented\r\n"
+		}
+	})
+}
+
+func (h *Handler) lines(conn net.Conn, banner string, respond func(string) string) error {
+	_, err := io.WriteString(conn, banner)
+	if err != nil {
+		return err
+	}
+
+	reader := bufio.NewReader(io.LimitReader(conn, maxLineInput))
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			return err
+		}
+
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+
+		_, err = io.WriteString(conn, respond(line))
+		if err != nil {
+			return err
+		}
+	}
+}

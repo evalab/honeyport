@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/evalab/portdome/internal/event"
 	"github.com/evalab/portdome/internal/module"
 	"github.com/evalab/portdome/internal/module/standard"
+	"golang.org/x/crypto/ssh"
 )
 
 func serve(t *testing.T, name string) (net.Conn, <-chan event.Event) {
@@ -92,6 +94,96 @@ func TestFTPLogin(t *testing.T) {
 	hasAuth(t, events)
 }
 
+func TestSSHClientAuth(t *testing.T) {
+	t.Parallel()
+
+	value, err := standard.Registry()["ssh"](config.Listener{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	handler, ok := value.(module.TCP)
+	if !ok {
+		t.Fatal("module does not support TCP")
+	}
+
+	clientPipe, serverPipe := net.Pipe()
+	client := newBufferedConn(clientPipe)
+	server := newBufferedConn(serverPipe)
+
+	defer client.Close()
+	defer server.Close()
+
+	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = server.SetDeadline(time.Now().Add(3 * time.Second))
+
+	events := make(chan event.Event, 1)
+	go func() {
+		defer close(events)
+
+		_ = handler.ServeConn(context.Background(), server, &module.Session{Emit: func(e event.Event) error {
+			events <- e
+
+			return nil
+		}})
+	}()
+
+	clientConfig := &ssh.ClientConfig{
+		User:            "demo",
+		Auth:            []ssh.AuthMethod{ssh.Password("secret")},
+		HostKeyCallback: func(_ string, _ net.Addr, _ ssh.PublicKey) error { return nil },
+	}
+
+	sshConn, _, _, err := ssh.NewClientConn(client, "portdome.invalid:22", clientConfig)
+	if err == nil {
+		_ = sshConn.Close()
+
+		t.Fatal("login unexpectedly succeeded")
+	}
+
+	hasAuth(t, events)
+}
+
+type bufferedConn struct {
+	net.Conn
+
+	writes chan []byte
+	done   chan struct{}
+	once   sync.Once
+}
+
+func newBufferedConn(conn net.Conn) *bufferedConn {
+	wrapped := &bufferedConn{Conn: conn, writes: make(chan []byte, 16), done: make(chan struct{})}
+
+	go func() {
+		for {
+			select {
+			case data := <-wrapped.writes:
+				_, _ = wrapped.Conn.Write(data)
+			case <-wrapped.done:
+				return
+			}
+		}
+	}()
+
+	return wrapped
+}
+
+func (conn *bufferedConn) Write(data []byte) (int, error) {
+	select {
+	case conn.writes <- append([]byte(nil), data...):
+		return len(data), nil
+	case <-conn.done:
+		return 0, net.ErrClosed
+	}
+}
+
+func (conn *bufferedConn) Close() error {
+	conn.once.Do(func() { close(conn.done) })
+
+	return conn.Conn.Close()
+}
+
 func TestRedisAuth(t *testing.T) {
 	t.Parallel()
 	conn, events := serve(t, "redis")
@@ -120,6 +212,40 @@ func TestHTTPLogin(t *testing.T) {
 	_ = conn.Close()
 
 	hasAuth(t, events)
+}
+
+func TestHTTPScenarios(t *testing.T) {
+	t.Parallel()
+
+	handler, err := standard.Registry()["http"](config.Listener{Scenarios: []string{"api"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	client, server := net.Pipe()
+	defer client.Close()
+	defer server.Close()
+
+	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
+
+	tcpHandler, ok := handler.(module.TCP)
+	if !ok {
+		t.Fatal("module does not support TCP")
+	}
+
+	go func() {
+		_ = tcpHandler.ServeConn(context.Background(), server, &module.Session{Emit: func(event.Event) error { return nil }})
+	}()
+
+	_, err = io.WriteString(client, "POST /wp-login.php HTTP/1.1\r\nHost: example.org\r\nContent-Length: 0\r\n\r\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	line, err := bufio.NewReader(client).ReadString('\n')
+	if err != nil || !strings.Contains(line, "404") {
+		t.Fatalf("disabled scenario returned %q: %v", line, err)
+	}
 }
 
 func TestVNCAuth(t *testing.T) {

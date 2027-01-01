@@ -11,7 +11,7 @@ import (
 	"github.com/evalab/portdome/internal/config"
 	"github.com/evalab/portdome/internal/core"
 	"github.com/evalab/portdome/internal/event"
-	"github.com/evalab/portdome/internal/module/standard"
+	"github.com/evalab/portdome/internal/module/registry"
 )
 
 func main() {
@@ -41,7 +41,7 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	server := core.New(cfg, writer, standard.Registry())
+	server := core.New(cfg, writer, registry.All())
 
 	return server.Run(ctx)
 }
