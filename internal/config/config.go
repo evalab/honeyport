@@ -3,7 +3,6 @@ package config
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"os"
@@ -151,7 +150,7 @@ func (cfg *Config) defaults() {
 
 func (listener *Listener) validate(index int) (err error) {
 	if listener.Port < 1 || listener.Port > 65535 || listener.Module == "" {
-		return fmt.Errorf("%w %d", ErrInvalidListener, index)
+		return &InvalidListener{Index: index}
 	}
 
 	if listener.Transport == "" {
@@ -159,15 +158,15 @@ func (listener *Listener) validate(index int) (err error) {
 	}
 
 	if !listener.validTransport() {
-		return fmt.Errorf("%w %s", ErrInvalidTransport, listener.Transport)
+		return &InvalidTransport{Value: listener.Transport}
 	}
 
 	if !listener.validTLS() || !listener.validStartTLS() {
-		return fmt.Errorf("%w %d", ErrInvalidTLS, index)
+		return &InvalidTLS{Index: index}
 	}
 
 	if !listener.validScenarios() {
-		return fmt.Errorf("%w %d", ErrInvalidScenario, index)
+		return &InvalidScenario{Index: index}
 	}
 
 	return nil
@@ -180,7 +179,7 @@ func (listener *Listener) validTransport() (resultOK bool) {
 func uniqueListener(listener *Listener, seen map[string]bool) (err error) {
 	key := listener.Transport + ":" + strconv.Itoa(listener.Port)
 	if seen[key] {
-		return fmt.Errorf("%w %s", ErrDuplicateListener, key)
+		return &DuplicateListener{Key: key}
 	}
 
 	seen[key] = true
